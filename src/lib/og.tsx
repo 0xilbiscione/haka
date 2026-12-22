@@ -336,3 +336,83 @@ export async function renderStockImage(rawCode: string) {
     ),
   );
 }
+
+/** Share card for a dividend basket: stocks, yearly total, average a month and the 12 monthly bars. */
+export function renderBasketImage(s: { items: { code: string }[]; target: number }, months: number[]) {
+  const MON = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+  const year = months.reduce((a, v) => a + v, 0);
+  const max = Math.max(1, ...months, s.target);
+  const rp = (v: number) => "Rp " + Math.round(v).toLocaleString("id-ID");
+  const paid = months.filter((v) => v > 0).length;
+  const codes = s.items.map((i) => i.code);
+  const shown = codes.slice(0, 8);
+  const barH = 250;
+  return render(
+    <Frame>
+      <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: 470 }}>
+        <Brand size={56} sub="Dividend calendar" />
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <span style={{ fontSize: 26, color: C.muted }}>Dividends a year</span>
+          <span style={{ fontSize: 66, fontWeight: 800, letterSpacing: -2, color: C.accent }}>{rp(year)}</span>
+          <span style={{ fontSize: 26, color: C.muted }}>
+            {rp(year / 12)} a month on average · paid in {paid} of 12 months
+          </span>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+          {shown.map((c) => (
+            <Pill key={c} size={22}>
+              {c}
+            </Pill>
+          ))}
+          {codes.length > shown.length && <Pill size={22}>+{codes.length - shown.length}</Pill>}
+        </div>
+      </div>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          marginLeft: "auto",
+          width: 560,
+          borderRadius: 36,
+          padding: 30,
+          backgroundColor: "rgba(255,255,255,0.07)",
+          border: `1px solid ${C.border}`,
+          gap: 14,
+        }}
+      >
+        <span style={{ fontSize: 24, fontWeight: 600 }}>Dividends per month</span>
+        <div style={{ display: "flex", position: "relative", alignItems: "flex-end", height: barH, gap: 10 }}>
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: (s.target / max) * barH,
+              borderTop: `2px dashed ${C.muted}`,
+            }}
+          />
+          {months.map((v, i) => (
+            <div
+              key={i}
+              style={{
+                display: "flex",
+                flex: 1,
+                height: Math.max(4, (v / max) * barH),
+                borderRadius: 8,
+                backgroundColor: v >= s.target ? C.accent : v > 0 ? C.accent2 : "rgba(255,255,255,0.1)",
+              }}
+            />
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 10 }}>
+          {MON.map((m, i) => (
+            <span key={i} style={{ flex: 1, textAlign: "center", fontSize: 20, color: C.muted }}>
+              {m}
+            </span>
+          ))}
+        </div>
+        <span style={{ fontSize: 20, color: C.faint }}>Target {rp(s.target)} a month (dashed). A calculator, not advice.</span>
+      </div>
+    </Frame>,
+  );
+}

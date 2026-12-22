@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { decodeBasket, encodeBasket, validBasket, type Item, type Pay, type State } from "@/lib/basket";
 import { evalScreen } from "@/lib/rules";
 import { useApp } from "./AppProvider";
 import { IconPlay, IconPlus, IconPrint, IconTrash } from "./Icons";
@@ -10,10 +11,9 @@ import { useAllScreens } from "./screens";
 
 // Dividend calculator. The visitor builds the basket: stocks from a Haka screen, the watchlist, or a manual search.
 // Price and the yearly dividend estimate come from the scan (close, divYield); payment months and amounts are the
-// visitor's own entries, because Haka has no dividend dates. Everything stays in this browser (localStorage, URL hash).
+// visitor's own entries, because Haka has no dividend dates. Everything stays in this browser (localStorage) unless
+// the visitor shares a link, which carries the basket in its `p` query parameter.
 
-type Pay = { m: number; dps: number };
-type Item = { code: string; lots: number; pays: Pay[]; dpsYear: number | null; auto?: boolean };
 type DivEvent = { exDate: number; amount: number };
 
 // Yahoo gives ex-dividend dates. IDX pays within about two to four weeks after the ex-date, so the calendar places
@@ -26,7 +26,6 @@ function paysFromHistory(ev: DivEvent[]): Pay[] {
   for (const e of lastYear(ev)) by.set(payMonth(e.exDate), (by.get(payMonth(e.exDate)) ?? 0) + e.amount);
   return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([m, dps]) => ({ m, dps: Math.round(dps * 10) / 10 }));
 }
-type State = { items: Item[]; target: number };
 
 const COLORS = ["#257de0", "#f47230", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#6a4ce2", "#ec4647", "#878787"];
 const color = (i: number) => COLORS[i % COLORS.length];
@@ -91,11 +90,13 @@ const TXT = {
   editValues: { id: "Ubah nilai dividen", en: "Edit dividend amounts" },
   perShareYr: { id: "per lembar setahun", en: "per share a year" },
   historyShort: { id: "Riwayat 12 bulan", en: "Last 12 months" },
-  pdf: { id: "Simpan PDF (A4)", en: "Save PDF (A4)" },
+  pdf: { id: "Simpan PDF", en: "Save PDF" },
   printed: { id: "Dicetak", en: "Printed" },
   printSource: { id: "Dibuat dengan kalkulator dividen Haka", en: "Made with the Haka dividend calculator" },
   share: { id: "Salin tautan portofolio ini", en: "Copy a link to this basket" },
   copied: { id: "Tautan disalin.", en: "Link copied." },
+  postX: { id: "Bagikan ke X", en: "Post on X" },
+  xText: { id: "Kalender dividen bulanan saya, dihitung dengan Haka:", en: "My monthly dividend calendar, worked out with Haka:" },
   copyFail: { id: "Tidak bisa menyalin otomatis. Salin alamat di bilah peramban.", en: "Couldn't copy. Copy the address from the browser bar." },
   clear: { id: "Kosongkan", en: "Clear" },
   cleared: { id: "Portofolio dikosongkan.", en: "Basket cleared." },
@@ -138,42 +139,14 @@ const MONTHS_LONG = {
 const rp = (v: number) => "Rp " + Math.round(v).toLocaleString("id-ID");
 const short = (v: number) => (v >= 1e6 ? (v / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " jt" : Math.round(v / 1e3) + " rb");
 const round1 = (v: number) => Math.round(v * 10) / 10;
-const CODE = /^[A-Z0-9]{2,6}$/;
-
-function valid(x: unknown): x is State {
-  if (!x || typeof x !== "object") return false;
-  const s = x as State;
-  return (
-    Array.isArray(s.items) &&
-    typeof s.target === "number" &&
-    s.items.every(
-      (i) =>
-        i && CODE.test(i.code) && Number.isInteger(i.lots) && i.lots >= 0 && Array.isArray(i.pays) &&
-        i.pays.every((p) => Number.isInteger(p.m) && p.m >= 0 && p.m < 12 && typeof p.dps === "number" && p.dps >= 0) &&
-        (i.dpsYear === null || (typeof i.dpsYear === "number" && i.dpsYear >= 0)) &&
-        (i.auto === undefined || typeof i.auto === "boolean"),
-    )
-  );
-}
-
-function encode(s: State) {
-  return btoa(unescape(encodeURIComponent(JSON.stringify(s)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-function decode(h: string): State | null {
-  try {
-    const x = JSON.parse(decodeURIComponent(escape(atob(h.replace(/-/g, "+").replace(/_/g, "/")))));
-    return valid(x) ? x : null;
-  } catch {
-    return null;
-  }
-}
-
 function initial(): State {
-  const fromHash = decode(new URLSearchParams(location.hash.slice(1)).get("p") || "");
-  if (fromHash) return fromHash;
+  const shared =
+    decodeBasket(new URLSearchParams(location.search).get("p")) ??
+    decodeBasket(new URLSearchParams(location.hash.slice(1)).get("p"));
+  if (shared) return shared;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "null");
-    if (valid(saved)) return saved;
+    if (validBasket(saved)) return saved;
   } catch {
     /* storage blocked or corrupt: start empty */
   }
@@ -326,8 +299,18 @@ export function Dividends() {
     if (Array.isArray(ev)) update(code, (it) => ({ ...it, pays: paysFromHistory(ev), dpsYear: null, auto: true }));
   };
   const remove = (code: string) => setSt({ ...st, items: st.items.filter((it) => it.code !== code) });
+  // The basket goes in the query string, not the hash, so X and chat apps can fetch a preview card for it.
+  const shareUrl = () => location.origin + location.pathname + "?p=" + encodeBasket(st);
+  const postX = () => {
+    const url = shareUrl();
+    history.replaceState(null, "", url);
+    const intent = new URL("https://x.com/intent/post");
+    intent.searchParams.set("text", tx("xText"));
+    intent.searchParams.set("url", url);
+    window.open(intent, "_blank", "noopener,noreferrer");
+  };
   const share = async () => {
-    const url = location.origin + location.pathname + "#p=" + encode(st);
+    const url = shareUrl();
     history.replaceState(null, "", url);
     try {
       await navigator.clipboard.writeText(url);
@@ -382,8 +365,8 @@ export function Dividends() {
 
   return (
     <div className="space-y-4 pt-2">
-      <div className="flex flex-wrap items-start gap-3 px-1">
-        <div className="min-w-0 flex-1 space-y-2">
+      <div className="px-1">
+        <div className="space-y-2">
           <h1 className="text-2xl font-bold tracking-tight">{tx("title")}</h1>
           <p className="no-print max-w-2xl text-sm text-muted">{tx("intro")}</p>
           <p className="print-only text-sm">
@@ -391,10 +374,6 @@ export function Dividends() {
             {new Date().toLocaleDateString(lang === "id" ? "id-ID" : "en-GB", { dateStyle: "long" })}
           </p>
         </div>
-        <button type="button" className="btn btn-ghost no-print" onClick={printPdf} disabled={!st.items.length}>
-          <IconPrint size={16} />
-          {tx("pdf")}
-        </button>
       </div>
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4 print:grid-cols-4" aria-label={tx("title")}>
@@ -716,10 +695,20 @@ export function Dividends() {
           </ul>
         )}
 
-        <div className="no-print mt-4 flex flex-wrap items-center gap-2">
-          <button type="button" className="btn btn-primary" onClick={share} disabled={!st.items.length}>{tx("share")}</button>
-          <button type="button" className="btn btn-ghost" onClick={clearAll} disabled={!st.items.length}>{tx("clear")}</button>
-          <span className="text-sm text-muted" role="status" aria-live="polite">{msg}</span>
+        <div className="no-print mt-4 grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+          <button type="button" className="btn btn-primary col-span-2" onClick={share} disabled={!st.items.length}>{tx("share")}</button>
+          <button type="button" className="btn btn-ghost" onClick={postX} disabled={!st.items.length}>
+            <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden="true">
+              <path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3l-4.9-6.4L6.4 22H3.3l7.3-8.3L.8 2h6.4l4.4 5.9L18.9 2Zm-1.1 18h1.7L6.3 3.9H4.5L17.8 20Z" />
+            </svg>
+            {tx("postX")}
+          </button>
+          <button type="button" className="btn btn-ghost whitespace-nowrap" onClick={printPdf} disabled={!st.items.length} title="A4">
+            <IconPrint size={16} />
+            {tx("pdf")}
+          </button>
+          <button type="button" className="btn btn-ghost col-span-2" onClick={clearAll} disabled={!st.items.length}>{tx("clear")}</button>
+          <span className="col-span-2 text-sm text-muted" role="status" aria-live="polite">{msg}</span>
         </div>
       </section>
 
