@@ -1,82 +1,90 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { evalScreen } from "@/lib/rules";
 import { useApp } from "./AppProvider";
+import { IconPlay, IconPlus, IconTrash } from "./Icons";
+import { ScanProgress } from "./ScanPanel";
+import { useAllScreens } from "./screens";
 
-// Dividend calculator: the visitor enters lots, the page sums the last recorded dividend per lot by payment month.
-// Inputs stay in this browser (localStorage, plus the URL hash when the visitor shares a link).
+// Dividend calculator. The visitor builds the basket: stocks from a Haka screen, the watchlist, or a manual search.
+// Price and the yearly dividend estimate come from the scan (close, divYield); payment months and amounts are the
+// visitor's own entries, because Haka has no dividend dates. Everything stays in this browser (localStorage, URL hash).
 
-type Pay = { m: number; kind: "Interim" | "Final"; dps: number | null };
-type Row = { t: string; name: string; price: number; pays: Pay[] };
+type Pay = { m: number; dps: number };
+type Item = { code: string; lots: number; pays: Pay[]; dpsYear: number | null };
+type State = { items: Item[]; target: number };
 
-// price = close 22 Dec 2026 (used until a scan gives a newer close); dps = Rp per share of the last payment, null = not found.
-const DEFAULT_DATA: Row[] = [
-  { t: "BBRI", name: "Bank Rakyat Indonesia", price: 2980, pays: [{ m: 0, kind: "Interim", dps: 137 }] },
-  { t: "BMRI", name: "Bank Mandiri", price: 3950, pays: [{ m: 0, kind: "Interim", dps: 100 }] },
-  { t: "ADRO", name: "Alamtri Resources Indonesia", price: 2370, pays: [{ m: 0, kind: "Interim", dps: null }] },
-  { t: "BBCA", name: "Bank Central Asia", price: 5950, pays: [{ m: 3, kind: "Final", dps: 250 }, { m: 11, kind: "Interim", dps: null }] },
-  { t: "ITMG", name: "Indo Tambangraya Megah", price: 24925, pays: [{ m: 4, kind: "Final", dps: 2245 }, { m: 10, kind: "Interim", dps: 738 }] },
-  { t: "ASII", name: "Astra International", price: 5575, pays: [{ m: 5, kind: "Final", dps: 209 }, { m: 9, kind: "Interim", dps: 98 }] },
-  { t: "HMSP", name: "HM Sampoerna", price: 680, pays: [{ m: 5, kind: "Final", dps: 56 }] },
-  { t: "TLKM", name: "Telkom Indonesia", price: 2170, pays: [{ m: 6, kind: "Final", dps: 223 }] },
-  { t: "UNVR", name: "Unilever Indonesia", price: 1405, pays: [{ m: 6, kind: "Final", dps: 47 }, { m: 11, kind: "Interim", dps: 87 }] },
-];
 const COLORS = ["#257de0", "#f47230", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#6a4ce2", "#ec4647", "#878787"];
-const KEY = "haka:dividends";
+const color = (i: number) => COLORS[i % COLORS.length];
+const KEY = "haka:dividends:v2";
 
 const TXT = {
   title: { id: "Kalkulator dividen", en: "Dividend calculator" },
   intro: {
-    id: "Isi jumlah lot. Halaman ini menghitung modal, dividen per bulan, dan bulan yang masih di bawah target Anda. Angkanya dari pembayaran terakhir, bukan janji pembayaran berikutnya.",
-    en: "Enter your lots. This page works out the capital, the dividend per month, and the months still under your target. Figures come from the last payment, not a promise of the next one.",
+    id: "Pilih saham dari hasil screen Haka, daftar pantauan, atau cari sendiri. Isi lot dan bulan bayar dividennya. Halaman ini menghitung modal, dividen per bulan, dan bulan yang masih di bawah target Anda.",
+    en: "Pick stocks from a Haka screen, your watchlist, or a search. Enter lots and the months each one pays. This page works out the capital, the dividend per month, and the months still under your target.",
   },
   capital: { id: "Modal", en: "Capital" },
   year: { id: "Dividen setahun", en: "Dividends a year" },
   avg: { id: "Rata-rata per bulan", en: "Average a month" },
   low: { id: "Bulan di bawah target", en: "Months under target" },
   of12: { id: "dari 12", en: "of 12" },
-  lots: { id: "Lot per saham", en: "Lots per stock" },
+  pick: { id: "Pilih saham", en: "Pick stocks" },
+  fromScreen: { id: "Dari screen Haka", en: "From a Haka screen" },
+  watchlist: { id: "Daftar pantauan", en: "Watchlist" },
+  matches: { id: "saham cocok", en: "matching stocks" },
+  addAll: { id: "Tambah semua", en: "Add all" },
+  added: { id: "Sudah ditambahkan", en: "Added" },
+  noScan: {
+    id: "Belum ada data pindaian. Pindai pasar dulu agar screen bisa menyaring saham.",
+    en: "No scan data yet. Scan the market first so the screen can filter stocks.",
+  },
+  scannedOf: { id: "Screen dijalankan pada", en: "Screen runs on" },
+  noMatch: { id: "Tidak ada saham yang cocok dengan screen ini.", en: "No stocks match this screen." },
+  search: { id: "Tambah manual: cari kode atau nama", en: "Add by hand: search code or name" },
+  searchPh: { id: "BBRI, Telkom…", en: "BBRI, Telkom…" },
+  noFound: { id: "Tidak ada saham dengan kata itu.", en: "No stock matches that." },
+  basket: { id: "Portofolio isian Anda", en: "Your basket" },
+  emptyBasket: {
+    id: "Belum ada saham. Ambil dari screen Haka di atas atau tambahkan manual.",
+    en: "No stocks yet. Take them from a Haka screen above or add them by hand.",
+  },
   target: { id: "Target per bulan", en: "Target a month" },
-  stock: { id: "Saham", en: "Stock" },
   price: { id: "Harga", en: "Price" },
-  months: { id: "Bulan bayar", en: "Paid in" },
+  noPrice: { id: "memuat harga…", en: "loading price…" },
   lot: { id: "Lot", en: "Lots" },
   badLot: { id: "Isi bilangan bulat 0 atau lebih.", en: "Enter a whole number, 0 or more." },
-  share: { id: "Salin tautan isian ini", en: "Copy a link to these lots" },
-  copied: { id: "Tautan disalin. Harga dan data yang Anda ubah tidak ikut.", en: "Link copied. Edited prices and dividends are not included." },
+  dpsYear: { id: "Dividen per lembar setahun (Rp)", en: "Dividend per share a year (Rp)" },
+  estimate: { id: "perkiraan dari dividend yield", en: "estimate from dividend yield" },
+  noYield: { id: "yield tidak tersedia, isi sendiri", en: "no yield data, enter it" },
+  months: { id: "Bulan bayar", en: "Paid in" },
+  noMonths: { id: "Pilih bulan bayar agar dividen masuk kalender.", en: "Pick the payment months to put the dividend on the calendar." },
+  perMonthShare: { id: "Rp per lembar tiap bulan bayar", en: "Rp per share in each payment month" },
+  remove: { id: "Hapus", en: "Remove" },
+  share: { id: "Salin tautan portofolio ini", en: "Copy a link to this basket" },
+  copied: { id: "Tautan disalin.", en: "Link copied." },
   copyFail: { id: "Tidak bisa menyalin otomatis. Salin alamat di bilah peramban.", en: "Couldn't copy. Copy the address from the browser bar." },
-  clear: { id: "Kosongkan lot", en: "Clear lots" },
-  cleared: { id: "Semua lot dikosongkan.", en: "All lots cleared." },
+  clear: { id: "Kosongkan", en: "Clear" },
+  cleared: { id: "Portofolio dikosongkan.", en: "Basket cleared." },
   share2: { id: "Porsi modal", en: "Share of capital" },
   stocksN: { id: "saham", en: "stocks" },
-  emptyDonut: { id: "Isi lot di tabel untuk melihat porsi modal.", en: "Enter lots in the table to see the split." },
+  emptyDonut: { id: "Isi lot untuk melihat porsi modal.", en: "Enter lots to see the split." },
   perMonth: { id: "Dividen per bulan", en: "Dividends per month" },
   divKey: { id: "Dividen", en: "Dividends" },
   targetKey: { id: "Target", en: "Target" },
   seeMonths: { id: "Lihat angka per bulan", en: "Show the figures per month" },
   month: { id: "Bulan", en: "Month" },
   from: { id: "Dari", en: "From" },
-  data: { id: "Data dividen", en: "Dividend data" },
-  dataNote: {
-    id: "Dividen per lembar dari pembayaran terakhir yang tercatat. Ubah kalau ada pengumuman baru. Kotak kosong berarti nilainya belum ditemukan, dan dihitung 0.",
-    en: "Dividend per share from the last recorded payment. Change it when a new one is announced. An empty box means no figure was found yet; it counts as 0.",
-  },
-  kind: { id: "Jenis", en: "Type" },
-  perShare: { id: "Rp per lembar", en: "Rp per share" },
-  perLot: { id: "Rp per lot", en: "Rp per lot" },
-  notFound: { id: "belum ada", en: "not found" },
-  restore: { id: "Kembalikan data awal", en: "Restore the original data" },
-  restored: { id: "Data awal dikembalikan.", en: "Original data restored." },
-  livePrice: { id: "harga pindai terakhir", en: "last scan price" },
   notesTitle: { id: "Sebelum memakai angka ini", en: "Before you use these figures" },
-  n1: { id: "Ini kalkulator, bukan rekomendasi membeli atau menjual saham. Keputusan dan risikonya ada pada Anda.", en: "This is a calculator, not a recommendation to buy or sell. The decision and the risk are yours." },
+  n1: { id: "Ini kalkulator, bukan rekomendasi membeli atau menjual saham. Pilihan saham dan risikonya ada pada Anda.", en: "This is a calculator, not a recommendation to buy or sell. The choice of stocks and the risk are yours." },
   n2: {
-    id: "Harga awal adalah penutupan 22 Desember 2026 (Yahoo Finance, tertunda dan tidak resmi). Setelah Anda memindai pasar, halaman ini memakai harga pindai terakhir.",
-    en: "Starting prices are the 22 December 2026 close (Yahoo Finance, delayed and unofficial). After you scan the market, this page uses the last scan price.",
+    id: "Harga dan dividend yield dari pindaian Haka (Yahoo Finance dan TradingView, tertunda dan tidak resmi). Perkiraan dividen = yield × harga, berdasarkan 12 bulan terakhir.",
+    en: "Price and dividend yield come from the Haka scan (Yahoo Finance and TradingView, delayed and unofficial). Dividend estimate = yield × price, based on the last 12 months.",
   },
   n3: {
-    id: "Bulan bayar mengikuti pola 2025 sampai 2026. Dividen final dibayar setelah RUPS, jadi bulannya bisa bergeser, dan dividen interim tidak selalu ada.",
-    en: "Payment months follow the 2025 to 2026 pattern. Final dividends are paid after the AGM, so the month can move, and interim dividends are not guaranteed.",
+    id: "Haka belum punya jadwal dividen. Bulan bayar dan nilai per pembayaran Anda isi sendiri dari pengumuman emiten.",
+    en: "Haka has no dividend dates yet. You enter the payment months and amounts from the issuer's announcements.",
   },
   n4: {
     id: "Dividen bebas pajak bagi perorangan dalam negeri bila diinvestasikan kembali di Indonesia sesuai aturan. Bila tidak, dipotong PPh final 10 %.",
@@ -97,40 +105,60 @@ const MONTHS_LONG = {
 
 const rp = (v: number) => "Rp " + Math.round(v).toLocaleString("id-ID");
 const short = (v: number) => (v >= 1e6 ? (v / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " jt" : Math.round(v / 1e3) + " rb");
-const clone = (r: Row[]): Row[] => JSON.parse(JSON.stringify(r));
+const round1 = (v: number) => Math.round(v * 10) / 10;
+const CODE = /^[A-Z0-9]{2,6}$/;
 
-type State = { lots: Record<string, number>; target: number; data: Row[] };
+function valid(x: unknown): x is State {
+  if (!x || typeof x !== "object") return false;
+  const s = x as State;
+  return (
+    Array.isArray(s.items) &&
+    typeof s.target === "number" &&
+    s.items.every(
+      (i) =>
+        i && CODE.test(i.code) && Number.isInteger(i.lots) && i.lots >= 0 && Array.isArray(i.pays) &&
+        i.pays.every((p) => Number.isInteger(p.m) && p.m >= 0 && p.m < 12 && typeof p.dps === "number" && p.dps >= 0) &&
+        (i.dpsYear === null || (typeof i.dpsYear === "number" && i.dpsYear >= 0)),
+    )
+  );
+}
+
+function encode(s: State) {
+  return btoa(unescape(encodeURIComponent(JSON.stringify(s)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function decode(h: string): State | null {
+  try {
+    const x = JSON.parse(decodeURIComponent(escape(atob(h.replace(/-/g, "+").replace(/_/g, "/")))));
+    return valid(x) ? x : null;
+  } catch {
+    return null;
+  }
+}
 
 function initial(): State {
-  let s: State = { lots: {}, target: 1_000_000, data: clone(DEFAULT_DATA) };
+  const fromHash = decode(new URLSearchParams(location.hash.slice(1)).get("p") || "");
+  if (fromHash) return fromHash;
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) || "null") as State | null;
-    if (saved && Array.isArray(saved.data) && saved.data.length === DEFAULT_DATA.length) s = saved;
+    const saved = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (valid(saved)) return saved;
   } catch {
-    /* storage blocked or corrupt: start from the defaults */
+    /* storage blocked or corrupt: start empty */
   }
-  const h = new URLSearchParams(location.hash.slice(1));
-  if (h.has("lot")) {
-    s = { ...s, lots: {} };
-    for (const part of (h.get("lot") || "").split("-")) {
-      const [t, n] = part.split(".");
-      if (DEFAULT_DATA.some((d) => d.t === t) && /^\d{1,7}$/.test(n || "")) s.lots[t] = +n;
-    }
-  }
-  if (/^\d{1,12}$/.test(h.get("target") || "")) s.target = +(h.get("target") as string);
-  return s;
+  return { items: [], target: 1_000_000 };
 }
 
 export function Dividends() {
-  const { lang, snapshots } = useApp();
+  const { lang, snapshots, universe, tickerMap, watchlist, scan, startScan } = useApp();
   const tx = (k: keyof typeof TXT) => TXT[k][lang];
+  const { all: screens, label } = useAllScreens();
   const [st, setSt] = useState<State | null>(null);
-  const [bad, setBad] = useState<Record<string, boolean>>({});
+  const [screenId, setScreenId] = useState("dividend");
+  const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from localStorage and the URL hash
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from the URL hash or localStorage
     setSt(initial());
   }, []);
   useEffect(() => {
@@ -147,24 +175,44 @@ export function Dividends() {
     return () => clearTimeout(h);
   }, [msg]);
 
-  // A scan close beats the stored 22 Dec price, unless the visitor typed their own price.
-  const priceOf = (r: Row, i: number) => {
-    const edited = st && st.data[i].price !== DEFAULT_DATA[i].price;
-    const live = snapshots[r.t]?.v.close;
-    return !edited && live ? { v: live, live: true } : { v: r.price, live: false };
+  // Basket stocks with no scan data yet (added by hand or from a shared link) get fetched once.
+  const missing = useMemo(() => (st ? st.items.map((i) => i.code).filter((c) => !snapshots[c]) : []), [st, snapshots]);
+  const [asked, setAsked] = useState<string>("");
+  useEffect(() => {
+    const key = missing.join(",");
+    if (!key || scan.running || key === asked) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- remember which codes were requested so a failed fetch is not retried in a loop
+    setAsked(key);
+    void startScan(missing);
+  }, [missing, scan.running, asked, startScan]);
+
+  const snapList = useMemo(() => Object.values(snapshots), [snapshots]);
+  const screen = screenId === "watchlist" ? null : screens.find((s) => s.id === screenId) ?? null;
+  const candidates = useMemo(() => {
+    const list = screenId === "watchlist" ? watchlist.map((c) => snapshots[c]).filter((s) => s != null) : screen ? snapList.filter((s) => evalScreen(s, screen)) : [];
+    return [...list].sort((a, b) => (b.v.divYield ?? -1) - (a.v.divYield ?? -1));
+  }, [screenId, screen, snapList, snapshots, watchlist]);
+
+  const found = useMemo(() => {
+    const q = query.trim().toUpperCase();
+    if (q.length < 2) return [];
+    return universe.filter((t) => t.code.startsWith(q) || t.name.toUpperCase().includes(q)).slice(0, 8);
+  }, [query, universe]);
+
+  const estimate = (code: string) => {
+    const v = snapshots[code]?.v;
+    return v?.divYield != null && v.close != null ? round1((v.divYield / 100) * v.close) : null;
   };
 
   const c = useMemo(() => {
     if (!st) return null;
-    const rows = st.data.map((d, i) => {
-      const lots = st.lots[d.t] || 0;
-      const price = priceOf(d, i);
-      const perMonth = Array.from({ length: 12 }, (_, m) => d.pays.filter((p) => p.m === m).reduce((a, p) => a + (p.dps || 0) * 100 * lots, 0));
-      return { d, i, lots, price, modal: lots * 100 * price.v, perMonth, year: perMonth.reduce((a, b) => a + b, 0) };
+    const rows = st.items.map((it, i) => {
+      const price = snapshots[it.code]?.v.close ?? null;
+      const perMonth = Array.from({ length: 12 }, (_, m) => it.pays.filter((p) => p.m === m).reduce((a, p) => a + p.dps * 100 * it.lots, 0));
+      return { it, i, price, modal: price == null ? 0 : it.lots * 100 * price, perMonth, year: perMonth.reduce((a, b) => a + b, 0) };
     });
     const months = Array.from({ length: 12 }, (_, m) => rows.reduce((a, r) => a + r.perMonth[m], 0));
     return { rows, months, modal: rows.reduce((a, r) => a + r.modal, 0), year: months.reduce((a, b) => a + b, 0) };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [st, snapshots]);
 
   if (!st || !c) {
@@ -175,24 +223,41 @@ export function Dividends() {
     );
   }
 
-  const setLot = (t: string, raw: string) => {
-    setDraft((d) => ({ ...d, [t]: raw }));
-    const ok = raw.trim() === "" || /^\d{1,7}$/.test(raw.trim());
-    setBad((b) => ({ ...b, [t]: !ok }));
-    if (ok) setSt({ ...st, lots: { ...st.lots, [t]: raw.trim() === "" ? 0 : +raw } });
+  const inBasket = new Set(st.items.map((i) => i.code));
+  const add = (codes: string[]) => {
+    const fresh = codes.filter((code) => !inBasket.has(code));
+    if (!fresh.length) return;
+    setSt({ ...st, items: [...st.items, ...fresh.map((code) => ({ code, lots: 0, pays: [], dpsYear: null }))] });
   };
-  const setData = (i: number, j: number | null, raw: string) => {
+  const update = (code: string, f: (it: Item) => Item) => setSt({ ...st, items: st.items.map((it) => (it.code === code ? f(it) : it)) });
+  const yearOf = (it: Item) => (it.pays.length ? it.pays.reduce((a, p) => a + p.dps, 0) : it.dpsYear ?? estimate(it.code) ?? 0);
+  const split = (total: number, months: number[]) => months.map((m) => ({ m, dps: months.length ? round1(total / months.length) : 0 }));
+
+  const setLot = (code: string, raw: string) => {
+    setDraft((d) => ({ ...d, [code]: raw }));
+    if (raw.trim() === "" || /^\d{1,7}$/.test(raw.trim())) update(code, (it) => ({ ...it, lots: raw.trim() === "" ? 0 : +raw }));
+  };
+  const toggleMonth = (code: string, m: number) =>
+    update(code, (it) => {
+      const months = it.pays.some((p) => p.m === m) ? it.pays.map((p) => p.m).filter((x) => x !== m) : [...it.pays.map((p) => p.m), m].sort((a, b) => a - b);
+      return { ...it, pays: split(yearOf(it), months) };
+    });
+  const setYear = (code: string, raw: string) => {
     const v = raw.trim() === "" ? null : Number(raw);
     if (v != null && !(v >= 0)) return;
-    const data = clone(st.data);
-    if (j == null) {
-      if (v) data[i].price = v;
-    } else data[i].pays[j].dps = v;
-    setSt({ ...st, data });
+    update(code, (it) => ({ ...it, dpsYear: v, pays: split(v ?? estimate(code) ?? 0, it.pays.map((p) => p.m)) }));
   };
+  const setPay = (code: string, m: number, raw: string) => {
+    const v = Number(raw);
+    if (!(v >= 0)) return;
+    update(code, (it) => {
+      const pays = it.pays.map((p) => (p.m === m ? { ...p, dps: v } : p));
+      return { ...it, pays, dpsYear: pays.reduce((a, p) => a + p.dps, 0) };
+    });
+  };
+  const remove = (code: string) => setSt({ ...st, items: st.items.filter((it) => it.code !== code) });
   const share = async () => {
-    const lot = st.data.filter((d) => st.lots[d.t] > 0).map((d) => d.t + "." + st.lots[d.t]).join("-");
-    const url = location.origin + location.pathname + "#" + new URLSearchParams({ lot, target: String(st.target) });
+    const url = location.origin + location.pathname + "#p=" + encode(st);
     history.replaceState(null, "", url);
     try {
       await navigator.clipboard.writeText(url);
@@ -201,20 +266,16 @@ export function Dividends() {
       setMsg(tx("copyFail"));
     }
   };
-  const clearLots = () => {
-    setSt({ ...st, lots: {} });
+  const clearAll = () => {
+    setSt({ ...st, items: [] });
     setDraft({});
-    setBad({});
     history.replaceState(null, "", location.pathname);
     setMsg(tx("cleared"));
-  };
-  const restore = () => {
-    setSt({ ...st, data: clone(DEFAULT_DATA) });
-    setMsg(tx("restored"));
   };
 
   const lowCount = c.months.filter((v) => v < st.target).length;
   const used = c.rows.filter((r) => r.modal > 0);
+  const notAdded = candidates.filter((s) => !inBasket.has(s.code));
 
   return (
     <div className="space-y-4 pt-2">
@@ -230,9 +291,92 @@ export function Dividends() {
         <Stat label={tx("low")} value={`${lowCount} ${tx("of12")}`} warn={lowCount > 0} />
       </section>
 
-      <section className="glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-lots">
+      <section className="glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-pick">
+        <h2 id="h-pick" className="mb-3 text-lg font-semibold">{tx("pick")}</h2>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div className="min-w-0 space-y-2">
+            <label className="grid gap-1 text-xs text-muted">
+              {tx("fromScreen")}
+              <select className="field text-sm text-text" value={screenId} onChange={(e) => setScreenId(e.target.value)}>
+                <option value="watchlist">{tx("watchlist")}</option>
+                {screens.map((s) => (
+                  <option key={s.id} value={s.id}>{label(s)}</option>
+                ))}
+              </select>
+            </label>
+            {scan.running ? (
+              <ScanProgress />
+            ) : snapList.length === 0 && screenId !== "watchlist" ? (
+              <div className="space-y-2">
+                <p className="text-sm text-muted">{tx("noScan")}</p>
+                <button type="button" className="btn btn-primary" onClick={() => startScan()}>
+                  <IconPlay size={14} />
+                  {TXT_SCAN[lang]}
+                </button>
+              </div>
+            ) : null}
+            {!scan.running && snapList.length > 0 && screenId !== "watchlist" && (
+              <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span className="num">
+                  {tx("scannedOf")} {snapList.length}/{universe.length} {tx("stocksN")}
+                </span>
+                <button type="button" className="btn btn-ghost min-h-9 px-3 text-xs" onClick={() => startScan()}>
+                  <IconPlay size={12} />
+                  {snapList.length < universe.length ? TXT_SCAN[lang] : TXT_RESCAN[lang]}
+                </button>
+              </p>
+            )}
+            {scan.running || (snapList.length === 0 && screenId !== "watchlist") ? null : candidates.length === 0 ? (
+              <p className="text-sm text-muted">{tx("noMatch")}</p>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 text-sm text-muted">
+                  <span className="num">{candidates.length} {tx("matches")}</span>
+                  <button type="button" className="btn btn-ghost min-h-10 px-4 text-sm" disabled={!notAdded.length} onClick={() => add(notAdded.map((s) => s.code))}>
+                    <IconPlus size={14} />
+                    {tx("addAll")} ({notAdded.length})
+                  </button>
+                </div>
+                <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-[14px] border border-line">
+                  {candidates.map((s) => (
+                    <li key={s.code} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                      <span className="min-w-0 flex-1">
+                        <span className="font-bold">{s.code}</span>{" "}
+                        <span className="text-muted">{tickerMap.get(s.code)?.name}</span>
+                      </span>
+                      <span className="num text-xs text-muted">{s.v.divYield != null ? `${s.v.divYield.toFixed(1)} %` : "-"}</span>
+                      <AddButton done={inBasket.has(s.code)} onClick={() => add([s.code])} code={s.code} addedLabel={tx("added")} />
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+          <div className="min-w-0 space-y-2">
+            <label className="grid gap-1 text-xs text-muted">
+              {tx("search")}
+              <input className="field text-sm text-text" type="search" value={query} placeholder={tx("searchPh")} onChange={(e) => setQuery(e.target.value)} />
+            </label>
+            {query.trim().length >= 2 && found.length === 0 && <p className="text-sm text-muted">{tx("noFound")}</p>}
+            {found.length > 0 && (
+              <ul className="divide-y divide-line rounded-[14px] border border-line">
+                {found.map((t) => (
+                  <li key={t.code} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                    <span className="min-w-0 flex-1">
+                      <span className="font-bold">{t.code}</span> <span className="text-muted">{t.name}</span>
+                    </span>
+                    <AddButton done={inBasket.has(t.code)} onClick={() => add([t.code])} code={t.code} addedLabel={tx("added")} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-basket">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-          <h2 id="h-lots" className="text-lg font-semibold">{tx("lots")}</h2>
+          <h2 id="h-basket" className="text-lg font-semibold">{tx("basket")}</h2>
           <label className="grid gap-1 text-xs text-muted">
             {tx("target")}
             <span className="flex items-center gap-2 text-sm text-text">
@@ -252,59 +396,101 @@ export function Dividends() {
             </span>
           </label>
         </div>
-        <div className="-mx-1 overflow-x-auto">
-          <table className="num w-full min-w-[560px] text-sm">
-            <thead>
-              <tr className="text-left text-xs text-muted">
-                <th className="px-1 py-2 font-medium">{tx("stock")}</th>
-                <th className="px-1 py-2 text-right font-medium">{tx("price")}</th>
-                <th className="px-1 py-2 font-medium">{tx("months")}</th>
-                <th className="px-1 py-2 font-medium">{tx("lot")}</th>
-                <th className="px-1 py-2 text-right font-medium">{tx("capital")}</th>
-                <th className="px-1 py-2 text-right font-medium">{tx("year")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {c.rows.map((r) => (
-                <tr key={r.d.t} className="border-t border-line">
-                  <th scope="row" className="px-1 py-2 text-left font-normal">
-                    <span className="flex items-center gap-2">
-                      <span className="size-3 shrink-0 rounded-[3px]" style={{ background: COLORS[r.i] }} aria-hidden="true" />
-                      <span>
-                        <span className="block font-bold">{r.d.t}</span>
-                        <span className="block text-xs text-muted">{r.d.name}</span>
-                      </span>
-                    </span>
-                  </th>
-                  <td className="px-1 py-2 text-right">
-                    {rp(r.price.v)}
-                    {r.price.live && <span className="block text-[11px] text-muted">{tx("livePrice")}</span>}
-                  </td>
-                  <td className="px-1 py-2">{r.d.pays.map((p) => MONTHS[lang][p.m]).join(", ")}</td>
-                  <td className="px-1 py-2">
-                    <input
-                      className="field num w-24"
-                      type="number"
-                      inputMode="numeric"
-                      min={0}
-                      step={1}
-                      aria-label={`${tx("lot")} ${r.d.t}`}
-                      aria-invalid={bad[r.d.t] || undefined}
-                      value={draft[r.d.t] ?? String(st.lots[r.d.t] || 0)}
-                      onChange={(e) => setLot(r.d.t, e.target.value)}
-                    />
-                    {bad[r.d.t] && <span className="mt-1 block text-xs text-down">{tx("badLot")}</span>}
-                  </td>
-                  <td className="px-1 py-2 text-right">{rp(r.modal)}</td>
-                  <td className="px-1 py-2 text-right">{rp(r.year)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+
+        {st.items.length === 0 ? (
+          <p className="rounded-[14px] border border-dashed border-line p-6 text-center text-sm text-muted">{tx("emptyBasket")}</p>
+        ) : (
+          <ul className="space-y-3">
+            {c.rows.map((r) => {
+              const it = r.it;
+              const est = estimate(it.code);
+              const lotRaw = draft[it.code] ?? String(it.lots);
+              const lotBad = !(lotRaw.trim() === "" || /^\d{1,7}$/.test(lotRaw.trim()));
+              return (
+                <li key={it.code} className="rounded-[18px] border border-line p-3">
+                  <div className="flex flex-wrap items-start gap-3">
+                    <span className="mt-1 size-3 shrink-0 rounded-[3px]" style={{ background: color(r.i) }} aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold">{it.code}</p>
+                      <p className="truncate text-xs text-muted">{tickerMap.get(it.code)?.name}</p>
+                      <p className="num text-xs text-muted">
+                        {tx("price")} {r.price == null ? tx("noPrice") : rp(r.price)}
+                      </p>
+                    </div>
+                    <label className="grid gap-1 text-xs text-muted">
+                      {tx("lot")}
+                      <input
+                        className="field num w-24 text-sm text-text"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        step={1}
+                        aria-invalid={lotBad || undefined}
+                        value={lotRaw}
+                        onChange={(e) => setLot(it.code, e.target.value)}
+                      />
+                    </label>
+                    <div className="num text-right text-sm">
+                      <p className="text-xs text-muted">{tx("capital")}</p>
+                      <p>{rp(r.modal)}</p>
+                      <p className="mt-1 text-xs text-muted">{tx("year")}</p>
+                      <p className="font-semibold text-accent">{rp(r.year)}</p>
+                    </div>
+                    <button type="button" className="btn btn-ghost size-11 min-h-11 p-0" aria-label={`${tx("remove")} ${it.code}`} onClick={() => remove(it.code)}>
+                      <IconTrash size={16} />
+                    </button>
+                  </div>
+                  {lotBad && <p className="mt-1 text-xs text-down">{tx("badLot")}</p>}
+
+                  <div className="mt-3 grid gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
+                    <label className="grid gap-1 text-xs text-muted">
+                      {tx("dpsYear")}
+                      <input
+                        className="field num text-sm text-text"
+                        type="number"
+                        min={0}
+                        step={0.1}
+                        value={it.dpsYear ?? (it.pays.length ? round1(yearOf(it)) : est ?? "")}
+                        placeholder={est == null ? "0" : String(est)}
+                        onChange={(e) => setYear(it.code, e.target.value)}
+                      />
+                      <span className="text-[11px]">{est == null ? tx("noYield") : `${tx("estimate")}: Rp ${est.toLocaleString("id-ID")}`}</span>
+                    </label>
+                    <fieldset className="min-w-0">
+                      <legend className="mb-1 text-xs text-muted">{tx("months")}</legend>
+                      <div className="flex flex-wrap gap-1.5">
+                        {MONTHS[lang].map((name, m) => (
+                          <button key={m} type="button" className="chip min-h-9 px-3 text-xs" aria-pressed={it.pays.some((p) => p.m === m)} onClick={() => toggleMonth(it.code, m)}>
+                            {name}
+                          </button>
+                        ))}
+                      </div>
+                      {it.pays.length === 0 ? (
+                        <p className="mt-1.5 text-xs text-warn">{tx("noMonths")}</p>
+                      ) : (
+                        <div className="mt-2">
+                          <p className="mb-1 text-[11px] text-muted">{tx("perMonthShare")}</p>
+                          <div className="flex flex-wrap gap-2">
+                            {it.pays.map((p) => (
+                              <label key={p.m} className="flex items-center gap-1.5 text-xs text-muted">
+                                {MONTHS[lang][p.m]}
+                                <input className="field num min-h-9 w-24 text-sm text-text" type="number" min={0} step={0.1} value={p.dps} onChange={(e) => setPay(it.code, p.m, e.target.value)} />
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </fieldset>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button type="button" className="btn btn-primary" onClick={share}>{tx("share")}</button>
-          <button type="button" className="btn btn-ghost" onClick={clearLots}>{tx("clear")}</button>
+          <button type="button" className="btn btn-primary" onClick={share} disabled={!st.items.length}>{tx("share")}</button>
+          <button type="button" className="btn btn-ghost" onClick={clearAll} disabled={!st.items.length}>{tx("clear")}</button>
           <span className="text-sm text-muted" role="status" aria-live="polite">{msg}</span>
         </div>
       </section>
@@ -312,13 +498,13 @@ export function Dividends() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <section className="glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-donut">
           <h2 id="h-donut" className="mb-3 text-lg font-semibold">{tx("share2")}</h2>
-          <Donut rows={used.map((r) => ({ t: r.d.t, v: r.modal, color: COLORS[r.i] }))} total={c.modal} label={tx("stocksN")} />
+          <Donut rows={used.map((r) => ({ t: r.it.code, v: r.modal, color: color(r.i) }))} total={c.modal} label={tx("stocksN")} />
           <ul className="mt-4 grid gap-1.5 text-sm">
             {used.length === 0 && <li className="text-muted">{tx("emptyDonut")}</li>}
             {used.map((r) => (
-              <li key={r.d.t} className="num flex items-center gap-2">
-                <span className="size-3 shrink-0 rounded-[3px]" style={{ background: COLORS[r.i] }} aria-hidden="true" />
-                <span className="font-bold">{r.d.t}</span>
+              <li key={r.it.code} className="num flex items-center gap-2">
+                <span className="size-3 shrink-0 rounded-[3px]" style={{ background: color(r.i) }} aria-hidden="true" />
+                <span className="font-bold">{r.it.code}</span>
                 <span className="ml-auto text-muted">
                   {Math.round((r.modal / c.modal) * 100)} % · {rp(r.modal)}
                 </span>
@@ -355,7 +541,7 @@ export function Dividends() {
                   <tr key={m} className="border-t border-line">
                     <th scope="row" className={`py-1.5 text-left font-normal ${v < st.target ? "text-down" : ""}`}>{MONTHS_LONG[lang][m]}</th>
                     <td className="py-1.5 text-right">{rp(v)}</td>
-                    <td className="py-1.5 pl-3 text-muted">{c.rows.filter((r) => r.perMonth[m] > 0).map((r) => r.d.t).join(", ") || "-"}</td>
+                    <td className="py-1.5 pl-3 text-muted">{c.rows.filter((r) => r.perMonth[m] > 0).map((r) => r.it.code).join(", ") || "-"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -363,61 +549,6 @@ export function Dividends() {
           </details>
         </section>
       </div>
-
-      <section className="glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-data">
-        <h2 id="h-data" className="text-lg font-semibold">{tx("data")}</h2>
-        <p className="mt-1 mb-3 text-sm text-muted">{tx("dataNote")}</p>
-        <div className="-mx-1 overflow-x-auto">
-          <table className="num w-full min-w-[520px] text-sm">
-            <thead>
-              <tr className="text-left text-xs text-muted">
-                <th className="px-1 py-2 font-medium">{tx("stock")}</th>
-                <th className="px-1 py-2 font-medium">{tx("month")}</th>
-                <th className="px-1 py-2 font-medium">{tx("kind")}</th>
-                <th className="px-1 py-2 font-medium">{tx("perShare")}</th>
-                <th className="px-1 py-2 text-right font-medium">{tx("perLot")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {st.data.map((d, i) =>
-                d.pays.map((p, j) => (
-                  <tr key={d.t + j} className="border-t border-line">
-                    <th scope="row" className="px-1 py-2 text-left font-normal">
-                      {j === 0 ? (
-                        <span className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold">{d.t}</span>
-                          <label className="flex items-center gap-1.5 text-xs text-muted">
-                            {tx("price")}
-                            <input className="field num w-24" type="number" min={1} step={1} value={d.price} onChange={(e) => setData(i, null, e.target.value)} />
-                          </label>
-                        </span>
-                      ) : (
-                        <span className="sr-only">{d.t}</span>
-                      )}
-                    </th>
-                    <td className="px-1 py-2">{MONTHS_LONG[lang][p.m]}</td>
-                    <td className="px-1 py-2">{p.kind}</td>
-                    <td className="px-1 py-2">
-                      <input
-                        className="field num w-28"
-                        type="number"
-                        min={0}
-                        step={0.1}
-                        placeholder={tx("notFound")}
-                        aria-label={`${tx("perShare")} ${d.t} ${MONTHS_LONG[lang][p.m]}`}
-                        value={p.dps ?? ""}
-                        onChange={(e) => setData(i, j, e.target.value)}
-                      />
-                    </td>
-                    <td className="px-1 py-2 text-right">{rp((p.dps || 0) * 100)}</td>
-                  </tr>
-                )),
-              )}
-            </tbody>
-          </table>
-        </div>
-        <button type="button" className="btn btn-ghost mt-4" onClick={restore}>{tx("restore")}</button>
-      </section>
 
       <section className="space-y-2 px-1 pb-4" aria-labelledby="h-notes">
         <h2 id="h-notes" className="text-lg font-semibold">{tx("notesTitle")}</h2>
@@ -435,6 +566,19 @@ export function Dividends() {
         </ul>
       </section>
     </div>
+  );
+}
+
+const TXT_SCAN = { id: "Pindai pasar", en: "Scan market" };
+const TXT_RESCAN = { id: "Pindai ulang", en: "Rescan" };
+
+function AddButton({ done, onClick, code, addedLabel }: { done: boolean; onClick: () => void; code: string; addedLabel: string }) {
+  return done ? (
+    <span className="text-xs text-muted">{addedLabel}</span>
+  ) : (
+    <button type="button" className="btn btn-ghost size-10 min-h-10 p-0" aria-label={`+ ${code}`} onClick={onClick}>
+      <IconPlus size={15} />
+    </button>
   );
 }
 
@@ -456,20 +600,20 @@ function Donut({ rows, total, label }: { rows: { t: string; v: number; color: st
       <svg viewBox="0 0 200 200" role="img" aria-label={label}>
         <circle cx={100} cy={100} r={R} fill="none" stroke="var(--glass-strong)" strokeWidth={W} />
         {rows.map((r, k) => (
-            <circle
-              key={r.t}
-              cx={100}
-              cy={100}
-              r={R}
-              fill="none"
-              stroke={r.color}
-              strokeWidth={W}
-              strokeDasharray={`${Math.max(0, lens[k] - (rows.length > 1 ? 2 : 0))} ${C}`}
-              strokeDashoffset={-offs[k]}
-              transform="rotate(-90 100 100)"
-            >
-              <title>{`${r.t}: ${rp(r.v)} (${Math.round((r.v / total) * 100)} %)`}</title>
-            </circle>
+          <circle
+            key={r.t}
+            cx={100}
+            cy={100}
+            r={R}
+            fill="none"
+            stroke={r.color}
+            strokeWidth={W}
+            strokeDasharray={`${Math.max(0, lens[k] - (rows.length > 1 ? 2 : 0))} ${C}`}
+            strokeDashoffset={-offs[k]}
+            transform="rotate(-90 100 100)"
+          >
+            <title>{`${r.t}: ${rp(r.v)} (${Math.round((r.v / total) * 100)} %)`}</title>
+          </circle>
         ))}
       </svg>
       <p className="absolute inset-0 grid place-content-center text-center text-sm text-muted" aria-hidden="true">
