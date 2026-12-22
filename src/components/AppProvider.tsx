@@ -82,7 +82,7 @@ export function useApp() {
 }
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>("id");
+  const [lang, setLangState] = useState<Lang>("en");
   const [theme, setThemeState] = useState<Theme>("dark");
   const [watchlist, setWatchlist] = useState<string[]>([]);
   const [screens, setScreens] = useState<Screen[]>([]);
@@ -101,7 +101,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Hydrate persisted preferences after mount (server render uses defaults).
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect -- one-time hydration from localStorage */
-    setLangState(load<Lang>(KEYS.lang, "id"));
+    setLangState(load<Lang>(KEYS.lang, "en"));
     setThemeState(load<Theme>(KEYS.theme, "dark"));
     setWatchlist(load<string[]>(KEYS.watch, []));
     setScreens(load<Screen[]>(KEYS.screens, []));
