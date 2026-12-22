@@ -539,7 +539,7 @@ export function Dividends() {
       <section className="glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-basket">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <h2 id="h-basket" className="text-lg font-semibold">{tx("basket")}</h2>
-          <label className="grid gap-1 text-xs text-muted">
+          <label className="no-print grid gap-1 text-xs text-muted">
             {tx("target")}
             <span className="flex items-center gap-2 text-sm text-text">
               Rp
@@ -758,7 +758,6 @@ export function Dividends() {
             <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-accent">{tx("seeMonths")}</summary>
             {monthTable}
           </details>
-          <div className="print-only mt-2">{monthTable}</div>
         </section>
       </div>
 

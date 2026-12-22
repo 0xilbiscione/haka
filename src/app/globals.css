@@ -177,7 +177,7 @@ body {
 ::view-transition-group(.morph) { animation-duration: 380ms; animation-timing-function: cubic-bezier(0.3, 1.25, 0.5, 1); }
 
 /* ---------- Print: A4 report of the dividend page ---------- */
-@page { size: A4; margin: 14mm 12mm; }
+@page { size: A4; margin: 12mm; }
 @media print {
   /* Paper is always light, whatever theme is on screen. */
   :root, :root[data-theme] {
@@ -198,7 +198,11 @@ body {
   main { max-width: none !important; padding: 0 !important; }
   .glass, .glass-strong { background: #fff !important; border: 1px solid #d5d9e2 !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
   .print-only { display: block !important; }
-  section, li, .avoid-break { break-inside: avoid; }
+  /* Sections flow across pages; only a card or a row is kept whole, so no page is left half empty. */
+  section { break-inside: auto; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  li, tr, .avoid-break { break-inside: avoid; }
+  h1, h2, h3 { break-after: avoid; }
+  main > * + * { margin-top: 4mm !important; }
   .field { border: none !important; box-shadow: none !important; padding: 0 !important; min-height: 0 !important; background: none !important; }
   details:not([open]) > :not(summary) { display: none; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
