@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Builder } from "@/components/Builder";
+import { PageTransition } from "@/components/motion";
 
 export const metadata: Metadata = {
   title: "Racik Screen Saham Sendiri",
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function BuilderPage() {
-  return <Builder />;
+  return (
+    <PageTransition>
+      <Builder />
+    </PageTransition>
+  );
 }

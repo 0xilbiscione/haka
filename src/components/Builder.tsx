@@ -1,13 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { FIELD_TEXT, FLAG_TEXT, GROUPS } from "@/i18n/dict";
 import { evalScreen, type CompareOp, type Condition, type Screen } from "@/lib/rules";
 import { FLAGS, FUNDAMENTAL_FIELDS, TECH_FIELDS, type Flag, type NumField } from "@/lib/types";
 import { useApp } from "./AppProvider";
 import { IconPlay, IconPlus, IconTrash } from "./Icons";
 import { describeScreen, opText } from "./screens";
+import { AnimatePresence, EXIT, motion, Pill, Rolling, SPRING, SPRING_SOFT } from "./motion";
 
 const OPS: CompareOp[] = [">", ">=", "<", "<=", "crossAbove", "crossBelow"];
 
@@ -17,20 +18,34 @@ export function Builder() {
   const { t, tr, lang, screens, saveScreen, deleteScreen, snapshots } = useApp();
   const router = useRouter();
   const [draft, setDraft] = useState<Screen>(blank);
+  // Stable keys for the condition rows so the removed row (not the last one) is the one that animates out.
+  const nextKey = useRef(0);
+  const [keys, setKeys] = useState<number[]>([]);
+  const load = (s: Screen) => {
+    setDraft(s);
+    setKeys(s.conditions.map(() => ++nextKey.current));
+  };
 
   const snaps = useMemo(() => Object.values(snapshots), [snapshots]);
   const matches = useMemo(() => (draft.conditions.length ? snaps.filter((s) => evalScreen(s, draft)).length : null), [snaps, draft]);
 
   const update = (i: number, c: Condition) => setDraft((d) => ({ ...d, conditions: d.conditions.map((x, j) => (j === i ? c : x)) }));
-  const remove = (i: number) => setDraft((d) => ({ ...d, conditions: d.conditions.filter((_, j) => j !== i) }));
-  const add = (c: Condition) => setDraft((d) => ({ ...d, conditions: [...d.conditions, c] }));
+  const remove = (i: number) => {
+    setDraft((d) => ({ ...d, conditions: d.conditions.filter((_, j) => j !== i) }));
+    setKeys((k) => k.filter((_, j) => j !== i));
+  };
+  const add = (c: Condition) => {
+    const id = ++nextKey.current;
+    setDraft((d) => ({ ...d, conditions: [...d.conditions, c] }));
+    setKeys((k) => [...k, id]);
+  };
 
   const canSave = draft.conditions.length > 0;
   const commit = (run: boolean) => {
     const s = { ...draft, name: draft.name.trim() || describeScreen(draft, tr, lang).slice(0, 40) };
     saveScreen(s);
     if (run) router.push(`/?s=${s.id}`);
-    else setDraft(blank());
+    else load(blank());
   };
 
   return (
@@ -54,16 +69,26 @@ export function Builder() {
               role="radio"
               aria-checked={draft.logic === l}
               onClick={() => setDraft({ ...draft, logic: l })}
-              className={`h-9 rounded-full px-4 text-sm font-medium transition-colors ${draft.logic === l ? "bg-[var(--glass-strong)] text-text" : "text-muted"}`}
+              className={`relative isolate h-9 rounded-full px-4 text-sm font-medium transition-colors ${draft.logic === l ? "text-text" : "text-muted"}`}
             >
+              {draft.logic === l && <Pill id="logic" />}
               {l === "AND" ? t("matchAll") : t("matchAny")}
             </button>
           ))}
         </div>
 
         <ol className="space-y-2">
+          <AnimatePresence initial={false} mode="popLayout">
           {draft.conditions.map((c, i) => (
-            <li key={i} className="rise flex items-start gap-2 rounded-2xl bg-[var(--glass)] p-2.5">
+            <motion.li
+              key={keys[i] ?? `i${i}`}
+              layout="position"
+              initial={{ opacity: 0, y: -8, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1, transition: SPRING_SOFT }}
+              exit={{ opacity: 0, x: 24, transition: EXIT }}
+              transition={SPRING}
+              className="flex items-start gap-2 rounded-2xl bg-[var(--glass)] p-2.5"
+            >
               <span className="num mt-2.5 w-5 shrink-0 text-center text-xs text-faint">{i + 1}</span>
               <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_auto_1fr]">
                 {c.kind === "compare" ? (
@@ -119,8 +144,9 @@ export function Builder() {
               <button type="button" className="grid size-11 shrink-0 place-items-center rounded-full text-muted hover:bg-[var(--glass-hover)] hover:text-down" onClick={() => remove(i)} aria-label={t("delete")}>
                 <IconTrash size={18} />
               </button>
-            </li>
+            </motion.li>
           ))}
+          </AnimatePresence>
         </ol>
 
         <div className="flex flex-wrap gap-2">
@@ -137,7 +163,7 @@ export function Builder() {
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
           <span className="mr-auto text-sm text-muted">
             {t("livePreview")}:{" "}
-            <span className="num font-semibold text-text">{matches == null ? "–" : snaps.length ? matches : "?"}</span>
+            <Rolling value={matches == null ? "–" : snaps.length ? String(matches) : "?"} className="font-semibold text-text" />
             {snaps.length > 0 && <span className="num text-faint"> / {snaps.length}</span>}
           </span>
           <button type="button" className="btn btn-ghost" disabled={!canSave} onClick={() => commit(false)}>
@@ -154,13 +180,22 @@ export function Builder() {
         <h2 className="px-1 text-sm font-semibold text-muted">{t("myScreens")}</h2>
         {screens.length === 0 && <p className="glass rounded-[20px] p-5 text-sm text-muted">{t("noScreens")}</p>}
         <ul className="space-y-2">
+          <AnimatePresence initial={false} mode="popLayout">
           {screens.map((s) => (
-            <li key={s.id} className="glass flex items-center gap-2 rounded-[20px] py-2 pr-2 pl-4">
+            <motion.li
+              key={s.id}
+              layout="position"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0, transition: SPRING_SOFT }}
+              exit={{ opacity: 0, scale: 0.96, transition: EXIT }}
+              transition={SPRING}
+              className="glass flex items-center gap-2 rounded-[20px] py-2 pr-2 pl-4"
+            >
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{s.name}</div>
                 <div className="truncate text-xs text-muted">{describeScreen(s, tr, lang)}</div>
               </div>
-              <button type="button" className="btn btn-ghost min-h-10 px-3 text-sm" onClick={() => setDraft(s)}>
+              <button type="button" className="btn btn-ghost min-h-10 px-3 text-sm" onClick={() => load(s)}>
                 {t("edit")}
               </button>
               <button type="button" className="btn btn-primary min-h-10 px-3 text-sm" onClick={() => router.push(`/?s=${s.id}`)}>
@@ -169,8 +204,9 @@ export function Builder() {
               <button type="button" className="grid size-10 place-items-center rounded-full text-muted hover:text-down" onClick={() => deleteScreen(s.id)} aria-label={`${t("delete")} ${s.name}`}>
                 <IconTrash size={17} />
               </button>
-            </li>
+            </motion.li>
           ))}
+          </AnimatePresence>
         </ul>
       </section>
     </div>

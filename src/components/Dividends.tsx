@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { evalScreen } from "@/lib/rules";
 import { useApp } from "./AppProvider";
-import { IconPlay, IconPlus, IconTrash } from "./Icons";
+import { IconPlay, IconPlus, IconPrint, IconTrash } from "./Icons";
 import { ScanProgress } from "./ScanPanel";
+import { AnimatePresence, Collapse, EXIT, motion, Rolling, SPRING, SPRING_SOFT, staggerDelay, usePrinting } from "./motion";
 import { useAllScreens } from "./screens";
 
 // Dividend calculator. The visitor builds the basket: stocks from a Haka screen, the watchlist, or a manual search.
@@ -82,6 +83,17 @@ const TXT = {
   autoNote: { id: "Bulan bayar diisi otomatis dari riwayat.", en: "Payment months filled from the history." },
   perMonthShare: { id: "Rp per lembar tiap bulan bayar", en: "Rp per share in each payment month" },
   remove: { id: "Hapus", en: "Remove" },
+  calendar: { id: "Kalender dividen", en: "Dividend calendar" },
+  calendarHint: { id: "Dividen yang diterima tiap bulan, per saham, sesuai lot dan bulan bayar di bawah.", en: "Dividends received each month, per stock, from the lots and payment months below." },
+  noPay: { id: "Tidak ada pembayaran", en: "No payments" },
+  underTarget: { id: "di bawah target", en: "under target" },
+  autoShort: { id: "diisi dari riwayat", en: "filled from history" },
+  editValues: { id: "Ubah nilai dividen", en: "Edit dividend amounts" },
+  perShareYr: { id: "per lembar setahun", en: "per share a year" },
+  historyShort: { id: "Riwayat 12 bulan", en: "Last 12 months" },
+  pdf: { id: "Simpan PDF (A4)", en: "Save PDF (A4)" },
+  printed: { id: "Dicetak", en: "Printed" },
+  printSource: { id: "Dibuat dengan kalkulator dividen Haka", en: "Made with the Haka dividend calculator" },
   share: { id: "Salin tautan portofolio ini", en: "Copy a link to this basket" },
   copied: { id: "Tautan disalin.", en: "Link copied." },
   copyFail: { id: "Tidak bisa menyalin otomatis. Salin alamat di bilah peramban.", en: "Couldn't copy. Copy the address from the browser bar." },
@@ -177,6 +189,7 @@ export function Dividends() {
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from the URL hash or localStorage
@@ -323,6 +336,19 @@ export function Dividends() {
       setMsg(tx("copyFail"));
     }
   };
+  // Prints the page on A4 in the light theme; the browser's print dialog saves it as PDF.
+  const printPdf = () => {
+    const root = document.documentElement;
+    const prev = root.getAttribute("data-theme");
+    root.setAttribute("data-theme", "light");
+    const restore = () => {
+      if (prev == null) root.removeAttribute("data-theme");
+      else root.setAttribute("data-theme", prev);
+      window.removeEventListener("afterprint", restore);
+    };
+    window.addEventListener("afterprint", restore);
+    window.print();
+  };
   const clearAll = () => {
     setSt({ ...st, items: [] });
     setDraft({});
@@ -331,24 +357,103 @@ export function Dividends() {
   };
 
   const lowCount = c.months.filter((v) => v < st.target).length;
+  const monthTable = (
+            <table className="num mt-1 w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-muted">
+                  <th className="py-1.5 font-medium">{tx("month")}</th>
+                  <th className="py-1.5 text-right font-medium">{tx("divKey")}</th>
+                  <th className="py-1.5 pl-3 font-medium">{tx("from")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {c.months.map((v, m) => (
+                  <tr key={m} className="border-t border-line">
+                    <th scope="row" className={`py-1.5 text-left font-normal ${v < st.target ? "text-down" : ""}`}>{MONTHS_LONG[lang][m]}</th>
+                    <td className="py-1.5 text-right">{rp(v)}</td>
+                    <td className="py-1.5 pl-3 text-muted">{c.rows.filter((r) => r.perMonth[m] > 0).map((r) => r.it.code).join(", ") || "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+  );
   const used = c.rows.filter((r) => r.modal > 0);
   const notAdded = candidates.filter((s) => !inBasket.has(s.code));
 
   return (
     <div className="space-y-4 pt-2">
-      <div className="space-y-2 px-1">
-        <h1 className="text-2xl font-bold tracking-tight">{tx("title")}</h1>
-        <p className="max-w-2xl text-sm text-muted">{tx("intro")}</p>
+      <div className="flex flex-wrap items-start gap-3 px-1">
+        <div className="min-w-0 flex-1 space-y-2">
+          <h1 className="text-2xl font-bold tracking-tight">{tx("title")}</h1>
+          <p className="no-print max-w-2xl text-sm text-muted">{tx("intro")}</p>
+          <p className="print-only text-sm">
+            {tx("printSource")} · {tx("target")}: {rp(st.target)} · {tx("printed")}{" "}
+            {new Date().toLocaleDateString(lang === "id" ? "id-ID" : "en-GB", { dateStyle: "long" })}
+          </p>
+        </div>
+        <button type="button" className="btn btn-ghost no-print" onClick={printPdf} disabled={!st.items.length}>
+          <IconPrint size={16} />
+          {tx("pdf")}
+        </button>
       </div>
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label={tx("title")}>
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4 print:grid-cols-4" aria-label={tx("title")}>
         <Stat label={tx("capital")} value={rp(c.modal)} />
         <Stat label={tx("year")} value={rp(c.year)} accent />
         <Stat label={tx("avg")} value={rp(c.year / 12)} />
         <Stat label={tx("low")} value={`${lowCount} ${tx("of12")}`} warn={lowCount > 0} />
       </section>
 
-      <section className="glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-pick">
+      {st.items.length > 0 && (
+        <section className="glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-cal">
+          <h2 id="h-cal" className="text-lg font-semibold">{tx("calendar")}</h2>
+          <p className="mb-3 text-xs text-muted">{tx("calendarHint")}</p>
+          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 print:grid-cols-4">
+            {c.months.map((total, m) => {
+              const payers = c.rows.filter((r) => r.perMonth[m] > 0);
+              const low = total < st.target;
+              return (
+                <motion.li
+                  key={m}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0, transition: { ...SPRING_SOFT, delay: staggerDelay(m) } }}
+                  className={`avoid-break flex min-h-28 flex-col rounded-[14px] border p-3 ${payers.length ? "border-line bg-[var(--glass)]" : "border-dashed border-line"}`}
+                >
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-semibold">{MONTHS_LONG[lang][m]}</h3>
+                    {low && payers.length > 0 && <span className="text-[10px] text-warn">{tx("underTarget")}</span>}
+                  </div>
+                  <Rolling value={rp(total)} className={`mt-0.5 block text-base font-bold ${!payers.length ? "text-faint" : low ? "text-warn" : "text-accent"}`} />
+                  {payers.length === 0 ? (
+                    <p className="mt-auto text-[11px] text-faint">{tx("noPay")}</p>
+                  ) : (
+                    <ul className="mt-2 space-y-1 text-xs">
+                      <AnimatePresence initial={false}>
+                        {payers.map((r) => (
+                          <motion.li
+                            key={r.it.code}
+                            layout="position"
+                            initial={{ opacity: 0, x: -6 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, transition: EXIT }}
+                            className="flex items-center gap-1.5"
+                          >
+                            <span className="size-2 shrink-0 rounded-full" style={{ background: color(r.i) }} aria-hidden="true" />
+                            <span className="font-semibold">{r.it.code}</span>
+                            <span className="num ml-auto text-muted">{rp(r.perMonth[m])}</span>
+                          </motion.li>
+                        ))}
+                      </AnimatePresence>
+                    </ul>
+                  )}
+                </motion.li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+
+      <section className="no-print glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-pick">
         <h2 id="h-pick" className="mb-3 text-lg font-semibold">{tx("pick")}</h2>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="min-w-0 space-y-2">
@@ -395,15 +500,15 @@ export function Dividends() {
                   </button>
                 </div>
                 <ul className="max-h-64 divide-y divide-line overflow-y-auto rounded-[14px] border border-line">
-                  {candidates.map((s) => (
-                    <li key={s.code} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                  {candidates.map((s, i) => (
+                    <motion.li key={s.code} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { ...SPRING_SOFT, delay: staggerDelay(i) } }} className="flex items-center gap-2 px-3 py-1.5 text-sm">
                       <span className="min-w-0 flex-1">
                         <span className="font-bold">{s.code}</span>{" "}
                         <span className="text-muted">{tickerMap.get(s.code)?.name}</span>
                       </span>
                       <span className="num text-xs text-muted">{s.v.divYield != null ? `${s.v.divYield.toFixed(1)} %` : "-"}</span>
                       <AddButton done={inBasket.has(s.code)} onClick={() => add([s.code])} code={s.code} addedLabel={tx("added")} />
-                    </li>
+                    </motion.li>
                   ))}
                 </ul>
               </>
@@ -417,13 +522,13 @@ export function Dividends() {
             {query.trim().length >= 2 && found.length === 0 && <p className="text-sm text-muted">{tx("noFound")}</p>}
             {found.length > 0 && (
               <ul className="divide-y divide-line rounded-[14px] border border-line">
-                {found.map((t) => (
-                  <li key={t.code} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                {found.map((t, i) => (
+                  <motion.li key={t.code} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { ...SPRING_SOFT, delay: staggerDelay(i) } }} className="flex items-center gap-2 px-3 py-1.5 text-sm">
                     <span className="min-w-0 flex-1">
                       <span className="font-bold">{t.code}</span> <span className="text-muted">{t.name}</span>
                     </span>
                     <AddButton done={inBasket.has(t.code)} onClick={() => add([t.code])} code={t.code} addedLabel={tx("added")} />
-                  </li>
+                  </motion.li>
                 ))}
               </ul>
             )}
@@ -439,7 +544,7 @@ export function Dividends() {
             <span className="flex items-center gap-2 text-sm text-text">
               Rp
               <input
-                className="field num w-40"
+                className="field num w-40 print:w-auto"
                 type="number"
                 inputMode="numeric"
                 min={0}
@@ -458,26 +563,49 @@ export function Dividends() {
           <p className="rounded-[14px] border border-dashed border-line p-6 text-center text-sm text-muted">{tx("emptyBasket")}</p>
         ) : (
           <ul className="space-y-3">
+            <AnimatePresence initial={false} mode="popLayout">
             {c.rows.map((r) => {
               const it = r.it;
               const est = estimate(it.code);
               const lotRaw = draft[it.code] ?? String(it.lots);
               const lotBad = !(lotRaw.trim() === "" || /^\d{1,7}$/.test(lotRaw.trim()));
+              const auto = it.auto !== false && it.pays.length > 0;
+              const yearDps = it.dpsYear ?? (it.pays.length ? round1(yearOf(it)) : est);
+              const open = editing === it.code;
               return (
-                <li key={it.code} className="rounded-[18px] border border-line p-3">
-                  <div className="flex flex-wrap items-start gap-3">
-                    <span className="mt-1 size-3 shrink-0 rounded-[3px]" style={{ background: color(r.i) }} aria-hidden="true" />
+                <motion.li
+                  key={it.code}
+                  layout="position"
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0, transition: SPRING_SOFT }}
+                  exit={{ opacity: 0, x: -28, transition: EXIT }}
+                  transition={SPRING}
+                  className="avoid-break rounded-[18px] border border-line bg-[var(--glass)] p-3 sm:p-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="mt-[7px] size-2.5 shrink-0 rounded-full" style={{ background: color(r.i) }} aria-hidden="true" />
                     <div className="min-w-0 flex-1">
-                      <p className="font-bold">{it.code}</p>
-                      <p className="truncate text-xs text-muted">{tickerMap.get(it.code)?.name}</p>
-                      <p className="num text-xs text-muted">
-                        {tx("price")} {r.price == null ? tx("noPrice") : rp(r.price)}
+                      <p className="flex flex-wrap items-baseline gap-x-2">
+                        <span className="font-bold tracking-tight">{it.code}</span>
+                        <span className="num text-xs text-muted">{r.price == null ? tx("noPrice") : rp(r.price)}</span>
                       </p>
+                      <p className="truncate text-xs text-muted">{tickerMap.get(it.code)?.name}</p>
                     </div>
-                    <label className="grid gap-1 text-xs text-muted">
+                    <button
+                      type="button"
+                      className="no-print -mt-1.5 -mr-1.5 grid size-11 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-[var(--glass-hover)] hover:text-down"
+                      aria-label={`${tx("remove")} ${it.code}`}
+                      onClick={() => remove(it.code)}
+                    >
+                      <IconTrash size={16} />
+                    </button>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <label className={`rounded-[12px] bg-[var(--glass)] px-3 py-2 text-[11px] text-muted focus-within:ring-2 focus-within:ring-accent ${lotBad ? "ring-2 ring-down" : ""}`}>
                       {tx("lot")}
                       <input
-                        className="field num w-24 text-sm text-text"
+                        className="num block w-full bg-transparent text-sm font-semibold text-text outline-none sm:text-base"
                         type="number"
                         inputMode="numeric"
                         min={0}
@@ -487,73 +615,115 @@ export function Dividends() {
                         onChange={(e) => setLot(it.code, e.target.value)}
                       />
                     </label>
-                    <div className="num text-right text-sm">
-                      <p className="text-xs text-muted">{tx("capital")}</p>
-                      <p>{rp(r.modal)}</p>
-                      <p className="mt-1 text-xs text-muted">{tx("year")}</p>
-                      <p className="font-semibold text-accent">{rp(r.year)}</p>
+                    <div className="min-w-0 rounded-[12px] bg-[var(--glass)] px-3 py-2 text-[11px] text-muted">
+                      {tx("capital")}
+                      <Rolling value={rp(r.modal)} className="block truncate text-sm font-semibold text-text sm:text-base" />
                     </div>
-                    <button type="button" className="btn btn-ghost size-11 min-h-11 p-0" aria-label={`${tx("remove")} ${it.code}`} onClick={() => remove(it.code)}>
-                      <IconTrash size={16} />
-                    </button>
+                    <div className="col-span-2 min-w-0 rounded-[12px] bg-[var(--glass)] px-3 py-2 text-[11px] text-muted sm:col-span-1">
+                      {tx("year")}
+                      <Rolling value={rp(r.year)} className="block truncate text-sm font-semibold text-accent sm:text-base" />
+                    </div>
                   </div>
                   {lotBad && <p className="mt-1 text-xs text-down">{tx("badLot")}</p>}
 
-                  <div className="mt-3 grid gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
-                    <label className="grid gap-1 self-start text-xs text-muted">
-                      {tx("dpsYear")}
-                      <input
-                        className="field num text-sm text-text"
-                        type="number"
-                        min={0}
-                        step={0.1}
-                        value={it.dpsYear ?? (it.pays.length ? round1(yearOf(it)) : est ?? "")}
-                        placeholder={est == null ? "0" : String(est)}
-                        onChange={(e) => setYear(it.code, e.target.value)}
-                      />
-                      <span className="text-[11px]">{est == null ? tx("noYield") : `${tx("estimate")}: Rp ${est.toLocaleString("id-ID")}`}</span>
-                    </label>
-                    <fieldset className="min-w-0">
-                      <History ev={divs[it.code]} lang={lang} tx={tx} auto={it.auto !== false && it.pays.length > 0} onFill={() => fillHistory(it.code)} />
-                      <legend className="mb-1 text-xs text-muted">{tx("months")}</legend>
-                      <div className="flex flex-wrap gap-1.5">
-                        {MONTHS[lang].map((name, m) => (
-                          <button key={m} type="button" className="chip min-h-9 px-3 text-xs" aria-pressed={it.pays.some((p) => p.m === m)} onClick={() => toggleMonth(it.code, m)}>
+                  <fieldset className="mt-3 min-w-0">
+                    <legend className="mb-1.5 text-[11px] text-muted">
+                      {tx("months")}
+                      {auto && <span className="text-faint"> · {tx("autoShort")}</span>}
+                    </legend>
+                    <div className="grid grid-cols-6 gap-1 sm:grid-cols-12">
+                      {MONTHS[lang].map((name, m) => {
+                        const p = it.pays.find((x) => x.m === m);
+                        return (
+                          <motion.button
+                            key={m}
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            aria-pressed={!!p}
+                            aria-label={p ? `${MONTHS_LONG[lang][m]}: Rp ${fmtDps(p.dps)}` : MONTHS_LONG[lang][m]}
+                            onClick={() => toggleMonth(it.code, m)}
+                            className={`relative isolate flex min-h-11 flex-col items-center justify-center rounded-[10px] border text-[11px] leading-tight transition-colors ${p ? "border-accent/50 font-semibold text-text" : "border-line text-muted hover:text-text"}`}
+                          >
+                            <AnimatePresence>
+                              {p && (
+                                <motion.span
+                                  key="on"
+                                  aria-hidden="true"
+                                  className="absolute inset-0 -z-10 rounded-[inherit] bg-accent/15"
+                                  initial={{ opacity: 0, scale: 0.6 }}
+                                  animate={{ opacity: 1, scale: 1 }}
+                                  exit={{ opacity: 0, scale: 0.8, transition: EXIT }}
+                                />
+                              )}
+                            </AnimatePresence>
                             {name}
-                          </button>
-                        ))}
-                      </div>
-                      {it.pays.length === 0 ? (
-                        <p className="mt-1.5 text-xs text-warn">{tx("noMonths")}</p>
-                      ) : (
-                        <div className="mt-2">
-                          <p className="mb-1 text-[11px] text-muted">{tx("perMonthShare")}</p>
+                            {p && <span className="num text-[10px] font-normal text-accent">{fmtDps(p.dps)}</span>}
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+                    {it.pays.length === 0 && <p className="mt-1.5 text-xs text-warn">{tx("noMonths")}</p>}
+                  </fieldset>
+
+                  <HistoryLine ev={divs[it.code]} lang={lang} tx={tx} auto={auto} onFill={() => fillHistory(it.code)} />
+
+                  <button
+                    type="button"
+                    className="no-print mt-1 flex min-h-11 items-center gap-2 text-xs font-semibold text-accent"
+                    aria-expanded={open}
+                    onClick={() => setEditing(open ? null : it.code)}
+                  >
+                    <motion.span className="inline-block" animate={{ rotate: open ? 90 : 0 }} aria-hidden="true">›</motion.span>
+                    {tx("editValues")}
+                    <span className="num font-normal text-muted">
+                      · Rp {yearDps == null ? "-" : fmtDps(yearDps)} {tx("perShareYr")}
+                    </span>
+                  </button>
+                  <Collapse open={open} className="no-print">
+                    <div className="grid gap-3 pt-1 pb-1 sm:grid-cols-[200px_minmax(0,1fr)]">
+                      <label className="grid gap-1 self-start text-xs text-muted">
+                        {tx("dpsYear")}
+                        <input
+                          className="field num text-sm text-text"
+                          type="number"
+                          min={0}
+                          step={0.1}
+                          value={yearDps ?? ""}
+                          placeholder={est == null ? "0" : String(est)}
+                          onChange={(e) => setYear(it.code, e.target.value)}
+                        />
+                        <span className="text-[11px]">{est == null ? tx("noYield") : `${tx("estimate")}: Rp ${est.toLocaleString("id-ID")}`}</span>
+                      </label>
+                      {it.pays.length > 0 && (
+                        <div className="min-w-0">
+                          <p className="mb-1 text-xs text-muted">{tx("perMonthShare")}</p>
                           <div className="flex flex-wrap gap-2">
                             {it.pays.map((p) => (
                               <label key={p.m} className="flex items-center gap-1.5 text-xs text-muted">
                                 {MONTHS[lang][p.m]}
-                                <input className="field num min-h-9 w-24 text-sm text-text" type="number" min={0} step={0.1} value={p.dps} onChange={(e) => setPay(it.code, p.m, e.target.value)} />
+                                <input className="field num min-h-11 w-24 text-sm text-text" type="number" min={0} step={0.1} value={p.dps} onChange={(e) => setPay(it.code, p.m, e.target.value)} />
                               </label>
                             ))}
                           </div>
                         </div>
                       )}
-                    </fieldset>
-                  </div>
-                </li>
+                    </div>
+                  </Collapse>
+                </motion.li>
               );
             })}
+            </AnimatePresence>
           </ul>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="no-print mt-4 flex flex-wrap items-center gap-2">
           <button type="button" className="btn btn-primary" onClick={share} disabled={!st.items.length}>{tx("share")}</button>
           <button type="button" className="btn btn-ghost" onClick={clearAll} disabled={!st.items.length}>{tx("clear")}</button>
           <span className="text-sm text-muted" role="status" aria-live="polite">{msg}</span>
         </div>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] print:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <section className="glass rounded-[22px] p-4 sm:p-5" aria-labelledby="h-donut">
           <h2 id="h-donut" className="mb-3 text-lg font-semibold">{tx("share2")}</h2>
           <Donut rows={used.map((r) => ({ t: r.it.code, v: r.modal, color: color(r.i) }))} total={c.modal} label={tx("stocksN")} />
@@ -584,27 +754,11 @@ export function Dividends() {
               {tx("targetKey")}
             </span>
           </p>
-          <details className="mt-3">
+          <details className="no-print mt-3">
             <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-accent">{tx("seeMonths")}</summary>
-            <table className="num mt-1 w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-muted">
-                  <th className="py-1.5 font-medium">{tx("month")}</th>
-                  <th className="py-1.5 text-right font-medium">{tx("divKey")}</th>
-                  <th className="py-1.5 pl-3 font-medium">{tx("from")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {c.months.map((v, m) => (
-                  <tr key={m} className="border-t border-line">
-                    <th scope="row" className={`py-1.5 text-left font-normal ${v < st.target ? "text-down" : ""}`}>{MONTHS_LONG[lang][m]}</th>
-                    <td className="py-1.5 text-right">{rp(v)}</td>
-                    <td className="py-1.5 pl-3 text-muted">{c.rows.filter((r) => r.perMonth[m] > 0).map((r) => r.it.code).join(", ") || "-"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {monthTable}
           </details>
+          <div className="print-only mt-2">{monthTable}</div>
         </section>
       </div>
 
@@ -630,7 +784,9 @@ export function Dividends() {
 const TXT_SCAN = { id: "Pindai pasar", en: "Scan market" };
 const TXT_RESCAN = { id: "Pindai ulang", en: "Rescan" };
 
-function History({
+const fmtDps = (v: number) => v.toLocaleString("id-ID", { maximumFractionDigits: 2 });
+
+function HistoryLine({
   ev,
   lang,
   tx,
@@ -643,35 +799,26 @@ function History({
   auto: boolean;
   onFill: () => void;
 }) {
-  if (ev === undefined) return <p className="mb-2 text-xs text-muted">{tx("historyLoading")}</p>;
-  if (ev === "error") return <p className="mb-2 text-xs text-down">{tx("historyFail")}</p>;
+  if (ev === undefined) return <p className="mt-2 text-[11px] text-muted">{tx("historyLoading")}</p>;
+  if (ev === "error") return <p className="mt-2 text-[11px] text-down">{tx("historyFail")}</p>;
   const year = lastYear(ev);
-  const date = (s: number) => new Date(s * 1000).toLocaleDateString(lang === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
+  if (year.length === 0) return <p className="mt-2 text-[11px] text-muted">{tx("historyNone")}</p>;
+  const date = (s: number) =>
+    new Date(s * 1000).toLocaleDateString(lang === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
   return (
-    <div className="mb-2 rounded-[12px] bg-[var(--glass)] px-3 py-2 text-xs">
-      <p className="mb-1 text-muted">{tx("history")}</p>
-      {year.length === 0 ? (
-        <p className="text-muted">{tx("historyNone")}</p>
-      ) : (
-        <>
-          <ul className="num space-y-0.5">
-            {year.map((e) => (
-              <li key={e.exDate}>
-                {tx("ex")} {date(e.exDate)} · Rp {e.amount.toLocaleString("id-ID", { maximumFractionDigits: 2 })} · {tx("paid")} {MONTHS[lang][payMonth(e.exDate)]}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-muted">
-            {auto ? tx("autoNote") : null}
-            {!auto && (
-              <button type="button" className="btn btn-ghost min-h-9 px-3 text-xs" onClick={onFill}>
-                {tx("useHistory")}
-              </button>
-            )}
-          </p>
-        </>
+    <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+      <span className="font-medium text-text">{tx("historyShort")}:</span>
+      {year.map((e) => (
+        <span key={e.exDate} className="num whitespace-nowrap">
+          {tx("ex")} {date(e.exDate)}, Rp {e.amount.toLocaleString("id-ID", { maximumFractionDigits: 2 })} ({tx("paid")} {MONTHS[lang][payMonth(e.exDate)]})
+        </span>
+      ))}
+      {!auto && (
+        <button type="button" className="no-print min-h-9 rounded-full border border-line px-3 font-semibold text-accent hover:bg-[var(--glass-hover)]" onClick={onFill}>
+          {tx("useHistory")}
+        </button>
       )}
-    </div>
+    </p>
   );
 }
 
@@ -689,12 +836,15 @@ function Stat({ label, value, accent, warn }: { label: string; value: string; ac
   return (
     <div className={`glass rounded-[20px] px-4 py-3 ${accent ? "ring-1 ring-accent" : ""}`}>
       <p className="text-xs text-muted">{label}</p>
-      <p className={`num mt-0.5 text-lg font-bold sm:text-xl ${accent ? "text-accent" : warn ? "text-warn" : ""}`}>{value}</p>
+      <p className={`mt-0.5 text-lg font-bold sm:text-xl ${accent ? "text-accent" : warn ? "text-warn" : ""}`}>
+        <Rolling value={value} rollIn />
+      </p>
     </div>
   );
 }
 
 function Donut({ rows, total, label }: { rows: { t: string; v: number; color: string }[]; total: number; label: string }) {
+  const printing = usePrinting();
   const R = 80, W = 26, C = 2 * Math.PI * R;
   const lens = rows.map((r) => (r.v / total) * C);
   const offs = lens.map((_, k) => lens.slice(0, k).reduce((a, b) => a + b, 0));
@@ -702,8 +852,15 @@ function Donut({ rows, total, label }: { rows: { t: string; v: number; color: st
     <div className="relative mx-auto w-full max-w-[240px]">
       <svg viewBox="0 0 200 200" role="img" aria-label={label}>
         <circle cx={100} cy={100} r={R} fill="none" stroke="var(--glass-strong)" strokeWidth={W} />
-        {rows.map((r, k) => (
-          <circle
+        {rows.map((r, k) => {
+          const dash = `${Math.max(0, lens[k] - (rows.length > 1 ? 2 : 0))} ${C}`;
+          const title = <title>{`${r.t}: ${rp(r.v)} (${Math.round((r.v / total) * 100)} %)`}</title>;
+          return printing ? (
+            <circle key={r.t} cx={100} cy={100} r={R} fill="none" stroke={r.color} strokeWidth={W} strokeDasharray={dash} strokeDashoffset={-offs[k]} transform="rotate(-90 100 100)">
+              {title}
+            </circle>
+          ) : (
+          <motion.circle
             key={r.t}
             cx={100}
             cy={100}
@@ -711,16 +868,18 @@ function Donut({ rows, total, label }: { rows: { t: string; v: number; color: st
             fill="none"
             stroke={r.color}
             strokeWidth={W}
-            strokeDasharray={`${Math.max(0, lens[k] - (rows.length > 1 ? 2 : 0))} ${C}`}
-            strokeDashoffset={-offs[k]}
+            initial={{ strokeDasharray: `0 ${C}`, strokeDashoffset: -offs[k] }}
+            animate={{ strokeDasharray: dash, strokeDashoffset: -offs[k] }}
+            transition={SPRING_SOFT}
             transform="rotate(-90 100 100)"
           >
-            <title>{`${r.t}: ${rp(r.v)} (${Math.round((r.v / total) * 100)} %)`}</title>
-          </circle>
-        ))}
+            {title}
+          </motion.circle>
+          );
+        })}
       </svg>
       <p className="absolute inset-0 grid place-content-center text-center text-sm text-muted" aria-hidden="true">
-        <span className="num block text-3xl font-bold text-text">{rows.length}</span>
+        <Rolling value={String(rows.length)} className="block text-3xl font-bold text-text" />
         {label}
       </p>
     </div>
@@ -728,6 +887,7 @@ function Donut({ rows, total, label }: { rows: { t: string; v: number; color: st
 }
 
 function Bars({ months, target, labels, long, targetLabel }: { months: number[]; target: number; labels: string[]; long: string[]; targetLabel: string }) {
+  const printing = usePrinting();
   const L = 52, B = 270, T = 16, H = B - T, Wd = 640 - L - 8;
   const top = Math.max(target * 1.25, ...months, 1);
   const y = (v: number) => B - (v / top) * H;
@@ -748,10 +908,20 @@ function Bars({ months, target, labels, long, targetLabel }: { months: number[];
         const low = v < target;
         return (
           <g key={m}>
-            {v > 0 && (
-              <rect x={x} y={y(v)} width={bw} height={B - y(v)} rx={4} fill={low ? "var(--faint)" : "var(--accent)"}>
-                <title>{`${long[m]}: ${rp(v)}`}</title>
-              </rect>
+            {printing ? (
+              <rect x={x} y={y(v)} width={bw} height={B - y(v)} rx={4} fill={low ? "var(--faint)" : "var(--accent)"} />
+            ) : (
+            <motion.rect
+              x={x}
+              width={bw}
+              rx={4}
+              initial={{ y: B, height: 0 }}
+              animate={{ y: y(v), height: B - y(v) }}
+              transition={{ ...SPRING_SOFT, delay: m * 0.025 }}
+              fill={low ? "var(--faint)" : "var(--accent)"}
+            >
+              <title>{`${long[m]}: ${rp(v)}`}</title>
+            </motion.rect>
             )}
             <text x={x + bw / 2} y={B + 18} textAnchor="middle" className={`text-[12px] max-sm:text-[21px] ${low ? "fill-down font-bold" : "fill-muted"}`}>
               {labels[m]}

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { AppProvider } from "@/components/AppProvider";
 import { BottomBar, TopBar } from "@/components/Nav";
+import { MotionRoot } from "@/components/motion";
 import { jsonLd, SITE_DESCRIPTION, SITE_DESCRIPTION_EN, SITE_KEYWORDS, SITE_NAME, SITE_TITLE, siteUrl } from "@/lib/site";
 import "./globals.css";
 
@@ -82,9 +83,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <span />
         </div>
         <AppProvider>
-          <TopBar />
-          <main className="mx-auto max-w-6xl px-4 pb-32 md:pb-12">{children}</main>
-          <BottomBar />
+          <MotionRoot>
+            <TopBar />
+            <main className="mx-auto max-w-6xl px-4 pb-32 md:pb-12">{children}</main>
+            <BottomBar />
+          </MotionRoot>
         </AppProvider>
       </body>
     </html>

@@ -2,6 +2,7 @@
 
 import { useApp } from "./AppProvider";
 import { IconPlay, IconRefresh, IconStop } from "./Icons";
+import { AnimatePresence, EXIT, motion, Rolling, SPRING_SOFT } from "./motion";
 
 export function ScanProgress() {
   const { scan, t, stopScan } = useApp();
@@ -11,14 +12,16 @@ export function ScanProgress() {
       <div className="min-w-0 flex-1">
         <div className="mb-1.5 flex justify-between text-xs text-muted">
           <span>
-            {t("scanning")} <span className="num">{scan.done}/{scan.total}</span> {t("stocks")}
+            {t("scanning")} <Rolling value={`${scan.done}/${scan.total}`} /> {t("stocks")}
           </span>
-          <span className="num">{pct}%</span>
+          <Rolling value={`${pct}%`} />
         </div>
         <div className="h-2 overflow-hidden rounded-full bg-[var(--glass-strong)]">
-          <div
-            className="progress-shine relative h-full overflow-hidden rounded-full bg-gradient-to-r from-accent to-accent-2 transition-[width] duration-300"
-            style={{ width: `${Math.max(pct, 3)}%` }}
+          <motion.div
+            className="progress-shine relative h-full overflow-hidden rounded-full bg-gradient-to-r from-accent to-accent-2"
+            initial={{ width: "3%" }}
+            animate={{ width: `${Math.max(pct, 3)}%` }}
+            transition={SPRING_SOFT}
           />
         </div>
       </div>
@@ -31,6 +34,18 @@ export function ScanProgress() {
 }
 
 export function ScanPanel() {
+  const { scan, snapshots } = useApp();
+  const state = scan.running ? "running" : Object.keys(snapshots).length ? "done" : "empty";
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div key={state} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0, transition: SPRING_SOFT }} exit={{ opacity: 0, y: -4, transition: EXIT }}>
+        <ScanPanelBody />
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
+function ScanPanelBody() {
   const { scan, t, lang, startScan, asOf, snapshots, dataSource, universeSource, universe } = useApp();
   const count = Object.keys(snapshots).length;
 
@@ -44,7 +59,7 @@ export function ScanPanel() {
 
   if (!count) {
     return (
-      <section className="glass rise relative overflow-hidden rounded-[28px] p-6 text-center sm:p-10">
+      <section className="glass relative overflow-hidden rounded-[28px] p-6 text-center sm:p-10">
         <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
           {lang === "id" ? "Temukan setup teknikal di seluruh BEI" : "Find technical setups across the whole IDX"}
         </h1>
@@ -67,7 +82,7 @@ export function ScanPanel() {
       <div className="min-w-0 flex-1 text-sm">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold">
-            <span className="num">{count}</span> {t("stocks")}
+            <Rolling value={String(count)} /> {t("stocks")}
           </span>
           {dataSource === "fixture" && (
             <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[10px] font-bold tracking-wider text-warn" title={t("demoHint")}>

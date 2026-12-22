@@ -7,6 +7,7 @@ import { useApp } from "./AppProvider";
 import { IconCoins, IconGear, IconRadar, IconSliders, IconStar } from "./Icons";
 import { Logo } from "./Logo";
 import { MarketStatus } from "./MarketStatus";
+import { AnimatePresence, motion, Pill, Rolling, SPRING } from "./motion";
 
 const TABS: { href: string; label: UIKey; Icon: typeof IconRadar }[] = [
   { href: "/", label: "navScreener", Icon: IconRadar },
@@ -18,6 +19,13 @@ const TABS: { href: string; label: UIKey; Icon: typeof IconRadar }[] = [
 
 function isActive(path: string, href: string) {
   return href === "/" ? path === "/" || path.startsWith("/stock") : path.startsWith(href);
+}
+
+/** Slide direction for a tab change follows tab order, so the page moves the way the highlight moves. */
+function direction(path: string, href: string): string[] {
+  const from = TABS.findIndex((t) => isActive(path, t.href));
+  const to = TABS.findIndex((t) => t.href === href);
+  return from < 0 || from === to ? [] : [to > from ? "nav-forward" : "nav-back"];
 }
 
 export function TopBar() {
@@ -38,12 +46,14 @@ export function TopBar() {
             <Link
               key={href}
               href={href}
+              transitionTypes={direction(path, href)}
               aria-current={isActive(path, href) ? "page" : undefined}
-              className="flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted transition-colors hover:text-text aria-[current=page]:bg-[var(--glass-strong)] aria-[current=page]:text-text"
+              className="relative isolate flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted transition-colors hover:text-text aria-[current=page]:text-text"
             >
+              {isActive(path, href) && <Pill id="nav-top" />}
               <Icon size={17} />
               {t(label)}
-              {href === "/watchlist" && watchlist.length > 0 && <span className="num text-xs text-faint">{watchlist.length}</span>}
+              {href === "/watchlist" && watchlist.length > 0 && <Rolling value={String(watchlist.length)} className="text-xs text-faint" />}
             </Link>
           ))}
         </nav>
@@ -75,18 +85,28 @@ export function BottomBar() {
             <Link
               key={href}
               href={href}
+              transitionTypes={direction(path, href)}
               aria-current={active ? "page" : undefined}
-              className={`relative flex h-14 flex-col items-center justify-center gap-0.5 rounded-[20px] text-[11px] font-medium transition-colors ${active ? "bg-[var(--glass-strong)] text-text" : "text-muted"}`}
+              className={`relative isolate flex h-14 flex-col items-center justify-center gap-0.5 rounded-[20px] text-[11px] font-medium transition-colors ${active ? "text-text" : "text-muted"}`}
             >
-              <span className={active ? "text-accent" : undefined}>
+              {active && <Pill id="nav-bottom" />}
+              <motion.span className={active ? "text-accent" : undefined} animate={{ scale: active ? 1.12 : 1, y: active ? -1 : 0 }} transition={SPRING}>
                 <Icon size={22} />
-              </span>
+              </motion.span>
               {t(label)}
-              {href === "/watchlist" && watchlist.length > 0 && (
-                <span className="num absolute top-1.5 right-[calc(50%-20px)] grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-bold text-accent-ink">
-                  {watchlist.length}
-                </span>
-              )}
+              <AnimatePresence>
+                {href === "/watchlist" && watchlist.length > 0 && (
+                  <motion.span
+                    key="badge"
+                    initial={{ scale: 0 }}
+                    animate={{ scale: 1 }}
+                    exit={{ scale: 0, transition: { duration: 0.12 } }}
+                    className="absolute top-1.5 right-[calc(50%-20px)] grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-bold text-accent-ink"
+                  >
+                    <Rolling value={String(watchlist.length)} />
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </Link>
           );
         })}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Settings } from "@/components/Settings";
+import { PageTransition } from "@/components/motion";
 
 export const metadata: Metadata = {
   title: "Pengaturan",
@@ -9,5 +10,9 @@ export const metadata: Metadata = {
 };
 
 export default function SettingsPage() {
-  return <Settings />;
+  return (
+    <PageTransition>
+      <Settings />
+    </PageTransition>
+  );
 }

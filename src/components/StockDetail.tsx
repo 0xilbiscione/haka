@@ -13,6 +13,7 @@ import { FundamentalsPanels } from "./Fundamentals";
 import { IconArrowLeft } from "./Icons";
 import { ChangePill, fmtField } from "./Results";
 import { WatchButton } from "./WatchButton";
+import { motion, Pill, Rolling, SharedCode, SPRING_SOFT, staggerDelay } from "./motion";
 
 const Chart = dynamic(() => import("./Chart").then((m) => m.Chart), {
   ssr: false,
@@ -84,12 +85,14 @@ export function StockDetail({ code }: { code: string }) {
   return (
     <div className="space-y-4 pt-2">
       <div className="flex items-center gap-2">
-        <Link href="/" className="grid size-11 place-items-center rounded-full text-muted hover:bg-[var(--glass-hover)] hover:text-text" aria-label={t("back")}>
+        <Link href="/" transitionTypes={["nav-back"]} className="grid size-11 place-items-center rounded-full text-muted hover:bg-[var(--glass-hover)] hover:text-text" aria-label={t("back")}>
           <IconArrowLeft />
         </Link>
         <div className="min-w-0 flex-1">
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            {code}
+            <SharedCode code={code}>
+              <span className="inline-block">{code}</span>
+            </SharedCode>
             {dataSource === "fixture" && <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[10px] font-bold tracking-wider text-warn">{t("demoData")}</span>}
           </h1>
           <p className="truncate text-sm text-muted">
@@ -102,7 +105,7 @@ export function StockDetail({ code }: { code: string }) {
 
       <section className="glass rounded-[26px] p-3 sm:p-4">
         <div className="flex flex-wrap items-end gap-x-3 gap-y-1 px-1 pb-3">
-          <span className="num text-3xl font-bold tracking-tight">{fmtPrice(last)}</span>
+          <Rolling value={fmtPrice(last)} rollIn className="text-3xl font-bold tracking-tight" />
           {snap && <ChangePill v={snap.v.changePct} />}
           {snap && (
             <span className="num pb-1 text-xs text-faint">
@@ -113,7 +116,8 @@ export function StockDetail({ code }: { code: string }) {
 
         <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-2">
           {RANGES.map((r) => (
-            <button key={r.id} type="button" className="chip min-h-9 px-3 text-xs" aria-pressed={range.id === r.id} onClick={() => setRange(r)}>
+            <button key={r.id} type="button" className="chip chip-morph relative isolate min-h-9 px-3 text-xs" aria-pressed={range.id === r.id} onClick={() => setRange(r)}>
+              {range.id === r.id && <Pill id="range" className="bg-gradient-to-br from-accent to-accent-2" />}
               {r.id}
             </button>
           ))}
@@ -174,8 +178,13 @@ export function StockDetail({ code }: { code: string }) {
           <FundamentalsPanels code={code} />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {GROUPS.map((g) => (
-              <section key={g.title} className="glass rounded-[24px] p-4">
+            {GROUPS.map((g, i) => (
+              <motion.section
+                key={g.title}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0, transition: { ...SPRING_SOFT, delay: staggerDelay(i) } }}
+                className="glass rounded-[24px] p-4"
+              >
                 <h2 className="mb-2 text-sm font-semibold">{t(g.title)}</h2>
                 <dl className="grid grid-cols-2 gap-x-4 text-sm">
                   {g.fields.map((f) => (
@@ -185,7 +194,7 @@ export function StockDetail({ code }: { code: string }) {
                     </div>
                   ))}
                 </dl>
-              </section>
+              </motion.section>
             ))}
 
             {prevClose != null && last != null && (

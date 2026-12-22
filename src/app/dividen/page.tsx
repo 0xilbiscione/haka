@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Dividends } from "@/components/Dividends";
+import { PageTransition } from "@/components/motion";
 
 export const metadata: Metadata = {
   title: "Kalkulator Dividen Bulanan",
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function DividendsPage() {
-  return <Dividends />;
+  return (
+    <PageTransition>
+      <Dividends />
+    </PageTransition>
+  );
 }

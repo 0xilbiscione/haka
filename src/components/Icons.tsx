@@ -97,3 +97,8 @@ export const IconStop = (p: P) => (
     <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
   </Svg>
 );
+export const IconPrint = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z" />
+  </Svg>
+);

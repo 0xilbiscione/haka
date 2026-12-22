@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { StockDetail } from "@/components/StockDetail";
 import { findTicker } from "@/lib/server/universe";
 import { jsonLd, SITE_NAME, siteUrl } from "@/lib/site";
+import { PageTransition } from "@/components/motion";
 
 type Props = { params: Promise<{ code: string }> };
 
@@ -56,7 +57,9 @@ export default async function StockPage({ params }: Props) {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(structuredData) }} />
-      <StockDetail code={code} />
+      <PageTransition>
+        <StockDetail code={code} />
+      </PageTransition>
     </>
   );
 }

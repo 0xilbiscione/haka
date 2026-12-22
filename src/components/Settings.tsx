@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useApp, type Theme } from "./AppProvider";
+import { Pill } from "./motion";
 
 export function Settings() {
   const { t, lang, setLang, theme, setTheme, clearCache, universe, universeSource, dataSource } = useApp();
@@ -16,8 +17,9 @@ export function Settings() {
           role="radio"
           aria-checked={value === v}
           onClick={() => onChange(v)}
-          className={`h-10 rounded-full px-4 text-sm font-medium transition-colors ${value === v ? "bg-[var(--glass-strong)] text-text" : "text-muted"}`}
+          className={`relative isolate h-10 rounded-full px-4 text-sm font-medium transition-colors ${value === v ? "text-text" : "text-muted"}`}
         >
+          {value === v && <Pill id={`seg-${name}`} />}
           {label}
         </button>
       ))}

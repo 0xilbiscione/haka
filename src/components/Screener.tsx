@@ -10,6 +10,7 @@ import { useApp } from "./AppProvider";
 import { IconFilter, IconSearch } from "./Icons";
 import { ResultsList, type SortKey, type SortState } from "./Results";
 import { ScanPanel } from "./ScanPanel";
+import { AnimatePresence, Collapse, motion, Pill, Rolling, SPRING_SOFT, EXIT } from "./motion";
 import { describeScreen, useAllScreens, type AnyScreen } from "./screens";
 
 const VALUE_STEPS = [0, 1e8, 1e9, 5e9, 1e10, 5e10];
@@ -116,8 +117,9 @@ export function Screener() {
                   role="tab"
                   aria-selected={group === g}
                   onClick={() => setGroup(g)}
-                  className={`h-9 shrink-0 rounded-full px-3.5 text-[13px] font-semibold transition-colors ${group === g ? "bg-[var(--glass-strong)] text-text" : "text-muted hover:text-text"}`}
+                  className={`relative isolate h-9 shrink-0 rounded-full px-3.5 text-[13px] font-semibold transition-colors ${group === g ? "text-text" : "text-muted hover:text-text"}`}
                 >
+                  {group === g && <Pill id="screen-group" />}
                   {tr(GROUPS[g])}
                 </button>
               ))}
@@ -129,7 +131,13 @@ export function Screener() {
               ))}
               {group === "custom" && groupScreens.length === 0 && <span className="self-center text-sm text-muted">{t("noScreens")}</span>}
             </div>
-            {screen && <ScreenDescription screen={screen} label={label(screen)} desc={desc(screen)} />}
+            <AnimatePresence mode="popLayout" initial={false}>
+              {screen && (
+                <motion.div key={screen.id} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0, transition: SPRING_SOFT }} exit={{ opacity: 0, transition: EXIT }}>
+                  <ScreenDescription screen={screen} label={label(screen)} desc={desc(screen)} />
+                </motion.div>
+              )}
+            </AnimatePresence>
           </section>
 
           {/* Search + filters */}
@@ -165,8 +173,8 @@ export function Screener() {
             </label>
           </section>
 
-          {filtersOpen && (
-            <section className="glass rise grid gap-4 rounded-[22px] p-4 sm:grid-cols-3">
+          <Collapse open={filtersOpen}>
+            <section className="glass grid gap-4 rounded-[22px] p-4 sm:grid-cols-3">
               <label className="block text-sm">
                 <span className="mb-1.5 block text-xs font-medium text-muted">{t("sector")}</span>
                 <select className="field" value={sector} onChange={(e) => setSector(e.target.value)}>
@@ -193,11 +201,11 @@ export function Screener() {
                 </div>
               </div>
             </section>
-          )}
+          </Collapse>
 
           <div className="flex items-baseline justify-between px-1 text-sm text-muted">
             <span>
-              <span className="num font-semibold text-text">{rows.length}</span> {t("results")}
+              <Rolling value={String(rows.length)} className="font-semibold text-text" /> {t("results")}
             </span>
           </div>
 
@@ -216,9 +224,12 @@ export function Screener() {
 
 function ScreenChip({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count: number }) {
   return (
-    <button type="button" className="chip shrink-0" aria-pressed={active} onClick={onClick}>
+    <button type="button" className="chip chip-morph relative isolate shrink-0" aria-pressed={active} onClick={onClick}>
+      {active && <Pill id="screen-chip" className="bg-gradient-to-br from-accent to-accent-2" />}
       {label}
-      <span className={`num rounded-full px-1.5 text-[11px] ${active ? "bg-black/15" : "bg-[var(--glass-strong)] text-muted"}`}>{count}</span>
+      <span className={`rounded-full px-1.5 text-[11px] ${active ? "bg-black/15" : "bg-[var(--glass-strong)] text-muted"}`}>
+        <Rolling value={String(count)} />
+      </span>
     </button>
   );
 }

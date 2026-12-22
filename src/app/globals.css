@@ -153,7 +153,57 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .mesh span { animation: none; }
   * { scroll-behavior: auto !important; }
+  .rise, .sheet-in, .progress-shine::after { animation: none !important; }
+  .btn:active, .glass-hover:active { transform: none !important; }
+  /* Route changes swap instantly; the motion library handles in-page animation with reducedMotion="user". */
+  ::view-transition-old(*), ::view-transition-new(*), ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
 }
+
+/* ---------- Route transitions (React ViewTransition) ---------- */
+::view-transition { pointer-events: none; }
+@keyframes vt-fade { from { opacity: 0; } }
+@keyframes vt-slide { from { translate: var(--slide-offset) 0; } to { translate: 0 0; } }
+@keyframes vt-rise { from { translate: 0 10px; } }
+::view-transition-old(.nav-forward) { --slide-offset: -48px; animation: 140ms ease-in both vt-fade reverse, 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both vt-slide reverse; }
+::view-transition-new(.nav-forward) { --slide-offset: 48px; animation: 220ms ease-out 100ms both vt-fade, 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both vt-slide; }
+::view-transition-old(.nav-back) { --slide-offset: 48px; animation: 140ms ease-in both vt-fade reverse, 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both vt-slide reverse; }
+::view-transition-new(.nav-back) { --slide-offset: -48px; animation: 220ms ease-out 100ms both vt-fade, 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both vt-slide; }
+::view-transition-old(.page-fade) { animation: 140ms ease-in both vt-fade reverse; }
+::view-transition-new(.page-fade) { animation: 260ms ease-out 80ms both vt-fade, 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both vt-rise; }
+/* Stock code moving from the list into the detail header. */
+::view-transition-group(.morph) { animation-duration: 380ms; animation-timing-function: cubic-bezier(0.3, 1.25, 0.5, 1); }
+
+/* ---------- Print: A4 report of the dividend page ---------- */
+@page { size: A4; margin: 14mm 12mm; }
+@media print {
+  /* Paper is always light, whatever theme is on screen. */
+  :root, :root[data-theme] {
+    color-scheme: light;
+    --bg: #ffffff; --text: #0d1526; --muted: #4a5568; --faint: #8a94a8;
+    --glass: #f5f7fb; --glass-strong: #eef1f6; --glass-hover: #eef1f6;
+    --border: #d5d9e2; --line: #d5d9e2; --highlight: transparent; --shadow: transparent;
+    --accent: #0d9488; --accent-2: #4f46e5; --accent-ink: #ffffff;
+    --up: #0f9f55; --down: #e11d48; --warn: #b45309;
+  }
+  /* Print what the numbers are, never a frame of an animation. */
+  [style*="transform"] { transform: none !important; }
+  [style*="opacity"] { opacity: 1 !important; }
+  .roll-reel { display: none !important; }
+  .roll-text { position: static !important; width: auto !important; height: auto !important; margin: 0 !important; overflow: visible !important; clip: auto !important; clip-path: none !important; padding: 0 !important; white-space: nowrap !important; }
+  html, body { background: #fff !important; color: #111 !important; }
+  .mesh, header, nav, .no-print { display: none !important; }
+  main { max-width: none !important; padding: 0 !important; }
+  .glass, .glass-strong { background: #fff !important; border: 1px solid #d5d9e2 !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  .print-only { display: block !important; }
+  section, li, .avoid-break { break-inside: avoid; }
+  .field { border: none !important; box-shadow: none !important; padding: 0 !important; min-height: 0 !important; background: none !important; }
+  details:not([open]) > :not(summary) { display: none; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+.print-only { display: none; }
 
 @layer components {
 /* ---------- Glass surfaces ---------- */
@@ -202,6 +252,9 @@ body {
   color: var(--accent-ink);
   border-color: transparent;
 }
+
+/* Chips whose selected highlight is a morphing <Pill>: the pill paints the gradient, the chip stays clear. */
+.chip-morph[aria-pressed="true"] { background: transparent; }
 
 .btn {
   display: inline-flex;

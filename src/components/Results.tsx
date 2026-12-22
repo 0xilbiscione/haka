@@ -9,6 +9,7 @@ import { useApp } from "./AppProvider";
 import { IconSort } from "./Icons";
 import { Sparkline } from "./Sparkline";
 import { WatchButton } from "./WatchButton";
+import { AnimatePresence, EXIT, motion, SharedCode, SPRING, SPRING_SOFT, staggerDelay, useMedia } from "./motion";
 
 export type SortKey = NumField | "code";
 export interface SortState {
@@ -103,9 +104,10 @@ export function ResultsList({
   const [cols, setCols] = useColumns();
   const [colsOpen, setColsOpen] = useState(false);
   const visible = rows.slice(0, limit);
+  const desktop = useMedia("(min-width: 768px)");
 
   const header = (field: SortKey, label: string, align: "left" | "right" = "right") => (
-    <th scope="col" className={`px-3 py-3 font-medium ${align === "right" ? "text-right" : "text-left"}`} aria-sort={sort.field === field ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+    <th key={field} scope="col" className={`px-3 py-3 font-medium ${align === "right" ? "text-right" : "text-left"}`} aria-sort={sort.field === field ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
       <button
         type="button"
         className={`inline-flex items-center gap-1 hover:text-text ${sort.field === field ? "text-text" : ""}`}
@@ -121,15 +123,25 @@ export function ResultsList({
     <div>
       {/* Mobile: cards */}
       <ul className="space-y-2 md:hidden">
-        {visible.map((s) => {
+        <AnimatePresence initial={true} mode="popLayout">
+        {visible.map((s, i) => {
           const tk = tickerMap.get(s.code);
           return (
-            <li key={s.code}>
+            <motion.li
+              key={s.code}
+              layout="position"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0, transition: { ...SPRING_SOFT, delay: staggerDelay(i) } }}
+              exit={{ opacity: 0, scale: 0.96, transition: EXIT }}
+              transition={SPRING}
+            >
               <div className="glass glass-hover flex items-center rounded-[20px] pr-1.5">
-                <Link href={`/stock/${s.code}`} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4">
+                <Link href={`/stock/${s.code}`} transitionTypes={["nav-forward"]} className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
-                    <span className="font-bold tracking-tight">{s.code}</span>
+                    <SharedCode code={s.code} on={!desktop}>
+                      <span className="inline-block font-bold tracking-tight">{s.code}</span>
+                    </SharedCode>
                     <span className="truncate text-xs text-muted">{tk?.name}</span>
                   </div>
                   <div className="mt-1 flex items-center gap-2">
@@ -150,9 +162,10 @@ export function ResultsList({
                 </Link>
                 <WatchButton code={s.code} />
               </div>
-            </li>
+            </motion.li>
           );
         })}
+        </AnimatePresence>
       </ul>
 
       {/* Desktop: table */}
@@ -163,8 +176,16 @@ export function ResultsList({
               <IconSort size={14} />
               {t("columns")}
             </button>
+            <AnimatePresence>
             {colsOpen && (
-              <div className="glass-strong absolute right-0 z-20 mt-2 grid max-h-80 w-72 grid-cols-1 overflow-auto rounded-2xl p-2 text-sm">
+              <motion.div
+                key="cols"
+                initial={{ opacity: 0, scale: 0.94, y: -6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: -4, transition: EXIT }}
+                style={{ transformOrigin: "top right" }}
+                className="glass-strong absolute right-0 z-20 mt-2 grid max-h-80 w-72 grid-cols-1 overflow-auto rounded-2xl p-2 text-sm"
+              >
                 {NUM_FIELDS.filter((f) => f !== "close" && f !== "changePct").map((f) => (
                   <label key={f} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--glass-hover)]">
                     <input
@@ -176,8 +197,9 @@ export function ResultsList({
                     {tr(FIELD_TEXT[f])}
                   </label>
                 ))}
-              </div>
+              </motion.div>
             )}
+            </AnimatePresence>
           </div>
         </div>
         <div className="overflow-x-auto">
@@ -196,13 +218,22 @@ export function ResultsList({
               </tr>
             </thead>
             <tbody>
-              {visible.map((s) => {
+              {visible.map((s, i) => {
                 const tk = tickerMap.get(s.code);
                 return (
-                  <tr key={s.code} className="border-b border-line/60 transition-colors last:border-0 hover:bg-[var(--glass-hover)]">
+                  <motion.tr
+                    key={s.code}
+                    layout="position"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1, transition: { duration: 0.25, delay: staggerDelay(i) * 0.6 } }}
+                    transition={SPRING}
+                    className="border-b border-line/60 transition-colors last:border-0 hover:bg-[var(--glass-hover)]"
+                  >
                     <td className="px-3 py-2">
-                      <Link href={`/stock/${s.code}`} className="block">
-                        <span className="font-bold">{s.code}</span>
+                      <Link href={`/stock/${s.code}`} transitionTypes={["nav-forward"]} className="block">
+                        <SharedCode code={s.code} on={desktop}>
+                          <span className="inline-block font-bold">{s.code}</span>
+                        </SharedCode>
                         <span className="block max-w-48 truncate text-xs text-muted">{tk?.name}</span>
                       </Link>
                     </td>
@@ -224,7 +255,7 @@ export function ResultsList({
                     <td className="pr-2">
                       <WatchButton code={s.code} size={18} />
                     </td>
-                  </tr>
+                  </motion.tr>
                 );
               })}
             </tbody>

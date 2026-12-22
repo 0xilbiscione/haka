@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Watchlist } from "@/components/Watchlist";
+import { PageTransition } from "@/components/motion";
 
 export const metadata: Metadata = {
   title: "Pantauan",
@@ -9,5 +10,9 @@ export const metadata: Metadata = {
 };
 
 export default function WatchlistPage() {
-  return <Watchlist />;
+  return (
+    <PageTransition>
+      <Watchlist />
+    </PageTransition>
+  );
 }

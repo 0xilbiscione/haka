@@ -5,6 +5,7 @@ import { useApp } from "./AppProvider";
 import { IconRefresh, IconStar } from "./Icons";
 import { ResultsList, type SortState } from "./Results";
 import { ScanProgress } from "./ScanPanel";
+import { motion, SPRING_SOFT } from "./motion";
 
 export function Watchlist() {
   const { watchlist, snapshots, t, startScan, scan } = useApp();
@@ -48,12 +49,17 @@ export function Watchlist() {
         </div>
       )}
       {watchlist.length === 0 ? (
-        <div className="glass rise flex flex-col items-center gap-3 rounded-[28px] p-10 text-center">
-          <span className="grid size-14 place-items-center rounded-full bg-warn/15 text-warn">
+        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0, transition: SPRING_SOFT }} className="glass flex flex-col items-center gap-3 rounded-[28px] p-10 text-center">
+          <motion.span
+            className="grid size-14 place-items-center rounded-full bg-warn/15 text-warn"
+            initial={{ scale: 0.4, rotate: -30 }}
+            animate={{ scale: 1, rotate: 0 }}
+            transition={{ type: "spring", visualDuration: 0.5, bounce: 0.45 }}
+          >
             <IconStar size={26} />
-          </span>
+          </motion.span>
           <p className="max-w-xs text-sm text-muted">{t("watchlistEmpty")}</p>
-        </div>
+        </motion.div>
       ) : (
         <ResultsList rows={rows} sort={sort} onSort={setSort} />
       )}
