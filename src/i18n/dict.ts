@@ -9,6 +9,7 @@ export const UI = {
   navScreener: { id: "Screener", en: "Screener" },
   navWatchlist: { id: "Pantauan", en: "Watchlist" },
   navBuilder: { id: "Racik", en: "Builder" },
+  navDividends: { id: "Dividen", en: "Dividends" },
   navSettings: { id: "Atur", en: "Settings" },
   scan: { id: "Pindai pasar", en: "Scan market" },
   rescan: { id: "Pindai ulang", en: "Rescan" },

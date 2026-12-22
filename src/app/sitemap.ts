@@ -11,6 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     { url: base, lastModified: now, changeFrequency: "daily", priority: 1 },
     { url: `${base}/builder`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${base}/dividen`, lastModified: now, changeFrequency: "monthly", priority: 0.5 },
     ...tickers.map((t) => ({
       url: `${base}/stock/${t.code}`,
       lastModified: now,

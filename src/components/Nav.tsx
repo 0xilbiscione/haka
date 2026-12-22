@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { UIKey } from "@/i18n/dict";
 import { useApp } from "./AppProvider";
-import { IconGear, IconRadar, IconSliders, IconStar } from "./Icons";
+import { IconCoins, IconGear, IconRadar, IconSliders, IconStar } from "./Icons";
 import { Logo } from "./Logo";
 import { MarketStatus } from "./MarketStatus";
 
@@ -12,6 +12,7 @@ const TABS: { href: string; label: UIKey; Icon: typeof IconRadar }[] = [
   { href: "/", label: "navScreener", Icon: IconRadar },
   { href: "/watchlist", label: "navWatchlist", Icon: IconStar },
   { href: "/builder", label: "navBuilder", Icon: IconSliders },
+  { href: "/dividen", label: "navDividends", Icon: IconCoins },
   { href: "/settings", label: "navSettings", Icon: IconGear },
 ];
 
@@ -67,7 +68,7 @@ export function BottomBar() {
   const path = usePathname();
   return (
     <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 px-3 md:hidden" aria-label="Main">
-      <div className="glass-bar mx-auto grid max-w-md grid-cols-4 rounded-[26px] p-1.5">
+      <div className="glass-bar mx-auto grid max-w-md grid-cols-5 rounded-[26px] p-1.5">
         {TABS.map(({ href, label, Icon }) => {
           const active = isActive(path, href);
           return (
