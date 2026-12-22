@@ -12,7 +12,19 @@ import { useAllScreens } from "./screens";
 // visitor's own entries, because Haka has no dividend dates. Everything stays in this browser (localStorage, URL hash).
 
 type Pay = { m: number; dps: number };
-type Item = { code: string; lots: number; pays: Pay[]; dpsYear: number | null };
+type Item = { code: string; lots: number; pays: Pay[]; dpsYear: number | null; auto?: boolean };
+type DivEvent = { exDate: number; amount: number };
+
+// Yahoo gives ex-dividend dates. IDX pays within about two to four weeks after the ex-date, so the calendar places
+// each payment in the month of ex-date + PAY_LAG_DAYS (WIB) and shows the ex-date so it can be checked.
+const PAY_LAG_DAYS = 18;
+const payMonth = (exDate: number) => new Date((exDate + 7 * 3600 + PAY_LAG_DAYS * 86400) * 1000).getUTCMonth();
+const lastYear = (ev: DivEvent[]) => ev.filter((e) => e.exDate >= Date.now() / 1000 - 365 * 86400);
+function paysFromHistory(ev: DivEvent[]): Pay[] {
+  const by = new Map<number, number>();
+  for (const e of lastYear(ev)) by.set(payMonth(e.exDate), (by.get(payMonth(e.exDate)) ?? 0) + e.amount);
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([m, dps]) => ({ m, dps: Math.round(dps * 10) / 10 }));
+}
 type State = { items: Item[]; target: number };
 
 const COLORS = ["#257de0", "#f47230", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#6a4ce2", "#ec4647", "#878787"];
@@ -60,6 +72,14 @@ const TXT = {
   noYield: { id: "yield tidak tersedia, isi sendiri", en: "no yield data, enter it" },
   months: { id: "Bulan bayar", en: "Paid in" },
   noMonths: { id: "Pilih bulan bayar agar dividen masuk kalender.", en: "Pick the payment months to put the dividend on the calendar." },
+  history: { id: "Riwayat dividen 12 bulan (Haka, sumber Yahoo)", en: "Dividends in the last 12 months (Haka, from Yahoo)" },
+  historyLoading: { id: "memuat riwayat dividen…", en: "loading dividend history…" },
+  historyNone: { id: "Tidak ada dividen tunai dalam 12 bulan terakhir. Isi bulan bayar sendiri bila ada.", en: "No cash dividend in the last 12 months. Pick the months yourself if there is one." },
+  historyFail: { id: "Riwayat dividen gagal dimuat.", en: "Couldn't load the dividend history." },
+  ex: { id: "ex", en: "ex" },
+  paid: { id: "bayar ±", en: "paid ±" },
+  useHistory: { id: "Isi dari riwayat", en: "Fill from history" },
+  autoNote: { id: "Bulan bayar diisi otomatis dari riwayat.", en: "Payment months filled from the history." },
   perMonthShare: { id: "Rp per lembar tiap bulan bayar", en: "Rp per share in each payment month" },
   remove: { id: "Hapus", en: "Remove" },
   share: { id: "Salin tautan portofolio ini", en: "Copy a link to this basket" },
@@ -83,8 +103,8 @@ const TXT = {
     en: "Price and dividend yield come from the Haka scan (Yahoo Finance and TradingView, delayed and unofficial). Dividend estimate = yield × price, based on the last 12 months.",
   },
   n3: {
-    id: "Haka belum punya jadwal dividen. Bulan bayar dan nilai per pembayaran Anda isi sendiri dari pengumuman emiten.",
-    en: "Haka has no dividend dates yet. You enter the payment months and amounts from the issuer's announcements.",
+    id: "Bulan bayar dan nilai tiap pembayaran diisi dari riwayat dividen 12 bulan terakhir (tanggal ex-dividen dari Yahoo Finance). Bulan bayar diperkirakan dari tanggal ex + 18 hari; pembayaran tahun depan bisa bergeser atau berubah nilainya. Anda bisa mengubahnya.",
+    en: "Payment months and amounts come from the last 12 months of dividends (ex-dividend dates from Yahoo Finance). The payment month is estimated as the ex-date + 18 days; next year's payments can move or change. You can edit them.",
   },
   n4: {
     id: "Dividen bebas pajak bagi perorangan dalam negeri bila diinvestasikan kembali di Indonesia sesuai aturan. Bila tidak, dipotong PPh final 10 %.",
@@ -118,7 +138,8 @@ function valid(x: unknown): x is State {
       (i) =>
         i && CODE.test(i.code) && Number.isInteger(i.lots) && i.lots >= 0 && Array.isArray(i.pays) &&
         i.pays.every((p) => Number.isInteger(p.m) && p.m >= 0 && p.m < 12 && typeof p.dps === "number" && p.dps >= 0) &&
-        (i.dpsYear === null || (typeof i.dpsYear === "number" && i.dpsYear >= 0)),
+        (i.dpsYear === null || (typeof i.dpsYear === "number" && i.dpsYear >= 0)) &&
+        (i.auto === undefined || typeof i.auto === "boolean"),
     )
   );
 }
@@ -177,6 +198,35 @@ export function Dividends() {
 
   // Basket stocks with no scan data yet (added by hand or from a shared link) get fetched once.
   const missing = useMemo(() => (st ? st.items.map((i) => i.code).filter((c) => !snapshots[c]) : []), [st, snapshots]);
+  const [divs, setDivs] = useState<Record<string, DivEvent[] | "error">>({});
+  const [divAsked, setDivAsked] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!st) return;
+    const want = st.items.map((i) => i.code).filter((c) => !divAsked.has(c));
+    if (!want.length) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mark codes as requested before the fetch so they are asked once
+    setDivAsked((s) => new Set([...s, ...want]));
+    for (let k = 0; k < want.length; k += 60) {
+      const chunk = want.slice(k, k + 60);
+      fetch("/api/dividends?codes=" + chunk.join(","))
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((j: { dividends: Record<string, DivEvent[]>; failed: string[] }) => {
+          setDivs((d) => ({ ...d, ...j.dividends, ...Object.fromEntries(j.failed.map((c) => [c, "error" as const])) }));
+          // Stocks still on automatic with no months yet get their calendar from the history.
+          setSt((prev) =>
+            prev && {
+              ...prev,
+              items: prev.items.map((it) => {
+                const ev = j.dividends[it.code];
+                return ev && it.auto !== false && it.pays.length === 0 ? { ...it, pays: paysFromHistory(ev), dpsYear: null, auto: true } : it;
+              }),
+            },
+          );
+        })
+        .catch(() => setDivs((d) => ({ ...d, ...Object.fromEntries(chunk.map((c) => [c, "error" as const])) })));
+    }
+  }, [st, divAsked]);
+
   const [asked, setAsked] = useState<string>("");
   useEffect(() => {
     const key = missing.join(",");
@@ -227,7 +277,10 @@ export function Dividends() {
   const add = (codes: string[]) => {
     const fresh = codes.filter((code) => !inBasket.has(code));
     if (!fresh.length) return;
-    setSt({ ...st, items: [...st.items, ...fresh.map((code) => ({ code, lots: 0, pays: [], dpsYear: null }))] });
+    setSt({ ...st, items: [...st.items, ...fresh.map((code) => {
+          const ev = divs[code];
+          return { code, lots: 0, pays: Array.isArray(ev) ? paysFromHistory(ev) : [], dpsYear: null, auto: true };
+        })] });
   };
   const update = (code: string, f: (it: Item) => Item) => setSt({ ...st, items: st.items.map((it) => (it.code === code ? f(it) : it)) });
   const yearOf = (it: Item) => (it.pays.length ? it.pays.reduce((a, p) => a + p.dps, 0) : it.dpsYear ?? estimate(it.code) ?? 0);
@@ -240,20 +293,24 @@ export function Dividends() {
   const toggleMonth = (code: string, m: number) =>
     update(code, (it) => {
       const months = it.pays.some((p) => p.m === m) ? it.pays.map((p) => p.m).filter((x) => x !== m) : [...it.pays.map((p) => p.m), m].sort((a, b) => a - b);
-      return { ...it, pays: split(yearOf(it), months) };
+      return { ...it, pays: split(yearOf(it), months), auto: false };
     });
   const setYear = (code: string, raw: string) => {
     const v = raw.trim() === "" ? null : Number(raw);
     if (v != null && !(v >= 0)) return;
-    update(code, (it) => ({ ...it, dpsYear: v, pays: split(v ?? estimate(code) ?? 0, it.pays.map((p) => p.m)) }));
+    update(code, (it) => ({ ...it, dpsYear: v, pays: split(v ?? estimate(code) ?? 0, it.pays.map((p) => p.m)), auto: false }));
   };
   const setPay = (code: string, m: number, raw: string) => {
     const v = Number(raw);
     if (!(v >= 0)) return;
     update(code, (it) => {
       const pays = it.pays.map((p) => (p.m === m ? { ...p, dps: v } : p));
-      return { ...it, pays, dpsYear: pays.reduce((a, p) => a + p.dps, 0) };
+      return { ...it, pays, dpsYear: pays.reduce((a, p) => a + p.dps, 0), auto: false };
     });
+  };
+  const fillHistory = (code: string) => {
+    const ev = divs[code];
+    if (Array.isArray(ev)) update(code, (it) => ({ ...it, pays: paysFromHistory(ev), dpsYear: null, auto: true }));
   };
   const remove = (code: string) => setSt({ ...st, items: st.items.filter((it) => it.code !== code) });
   const share = async () => {
@@ -443,7 +500,7 @@ export function Dividends() {
                   {lotBad && <p className="mt-1 text-xs text-down">{tx("badLot")}</p>}
 
                   <div className="mt-3 grid gap-3 sm:grid-cols-[220px_minmax(0,1fr)]">
-                    <label className="grid gap-1 text-xs text-muted">
+                    <label className="grid gap-1 self-start text-xs text-muted">
                       {tx("dpsYear")}
                       <input
                         className="field num text-sm text-text"
@@ -457,6 +514,7 @@ export function Dividends() {
                       <span className="text-[11px]">{est == null ? tx("noYield") : `${tx("estimate")}: Rp ${est.toLocaleString("id-ID")}`}</span>
                     </label>
                     <fieldset className="min-w-0">
+                      <History ev={divs[it.code]} lang={lang} tx={tx} auto={it.auto !== false && it.pays.length > 0} onFill={() => fillHistory(it.code)} />
                       <legend className="mb-1 text-xs text-muted">{tx("months")}</legend>
                       <div className="flex flex-wrap gap-1.5">
                         {MONTHS[lang].map((name, m) => (
@@ -571,6 +629,51 @@ export function Dividends() {
 
 const TXT_SCAN = { id: "Pindai pasar", en: "Scan market" };
 const TXT_RESCAN = { id: "Pindai ulang", en: "Rescan" };
+
+function History({
+  ev,
+  lang,
+  tx,
+  auto,
+  onFill,
+}: {
+  ev: DivEvent[] | "error" | undefined;
+  lang: "id" | "en";
+  tx: (k: keyof typeof TXT) => string;
+  auto: boolean;
+  onFill: () => void;
+}) {
+  if (ev === undefined) return <p className="mb-2 text-xs text-muted">{tx("historyLoading")}</p>;
+  if (ev === "error") return <p className="mb-2 text-xs text-down">{tx("historyFail")}</p>;
+  const year = lastYear(ev);
+  const date = (s: number) => new Date(s * 1000).toLocaleDateString(lang === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
+  return (
+    <div className="mb-2 rounded-[12px] bg-[var(--glass)] px-3 py-2 text-xs">
+      <p className="mb-1 text-muted">{tx("history")}</p>
+      {year.length === 0 ? (
+        <p className="text-muted">{tx("historyNone")}</p>
+      ) : (
+        <>
+          <ul className="num space-y-0.5">
+            {year.map((e) => (
+              <li key={e.exDate}>
+                {tx("ex")} {date(e.exDate)} · Rp {e.amount.toLocaleString("id-ID", { maximumFractionDigits: 2 })} · {tx("paid")} {MONTHS[lang][payMonth(e.exDate)]}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-muted">
+            {auto ? tx("autoNote") : null}
+            {!auto && (
+              <button type="button" className="btn btn-ghost min-h-9 px-3 text-xs" onClick={onFill}>
+                {tx("useHistory")}
+              </button>
+            )}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
 
 function AddButton({ done, onClick, code, addedLabel }: { done: boolean; onClick: () => void; code: string; addedLabel: string }) {
   return done ? (
