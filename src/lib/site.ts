@@ -23,7 +23,7 @@ export const SITE_KEYWORDS = [
 ];
 
 /** Production origin; override with NEXT_PUBLIC_SITE_URL (e.g. after adding a custom domain). */
-export const PRODUCTION_URL = "https://haka-id.vercel.app";
+export const PRODUCTION_URL = "https://haka.metricbase.org";
 
 /**
  * Absolute site origin for canonicals, OG URLs and the sitemap. Every Vercel

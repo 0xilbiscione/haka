@@ -103,7 +103,7 @@ function CopyField({ value, label }: { value: string; label: string }) {
 
 function McpCard() {
   const { t } = useApp();
-  const [origin, setOrigin] = useState("https://haka-id.vercel.app");
+  const [origin, setOrigin] = useState("https://haka.metricbase.org");
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- show this deployment's own URL after mount
     setOrigin(window.location.origin);
