@@ -95,9 +95,13 @@
 }
 
 /* ---------- Base ---------- */
-html,
-body {
+/* The page colour sits on html only. A body background would paint over the z-index:-1 .mesh blobs and leave a
+   flat black or white page. */
+html {
   background: var(--bg);
+  color: var(--text);
+}
+body {
   color: var(--text);
 }
 
